@@ -1418,19 +1418,39 @@ function plSetRate(r) {
   if (r !== 1) plSwap();
   if (plClip?.blob || plClip?.url) plV.playbackRate = r; else if (plClip?.frames) playFrames(plClip.frames);
 }
+const plVis = () => plList.filter((x) => !delPend.has(x.id) && !delDone.has(x.id)); // uden slettede (også dem, der kan fortrydes)
 function plNavUpd() {
-  const i = plList.findIndex((x) => x.id === plClip?.id);
-  $('plPrevClip').disabled = !(i > 0); $('plNextClip').disabled = !(i >= 0 && i < plList.length - 1);
-  $('plNav').hidden = plList.length < 2 || i < 0;
-  $('plPos').textContent = i >= 0 ? `${i + 1} / ${plList.length}` : '';
+  const l = plVis(), i = l.findIndex((x) => x.id === plClip?.id);
+  $('plPrevClip').disabled = !(i > 0); $('plNextClip').disabled = !(i >= 0 && i < l.length - 1);
+  $('plNav').hidden = l.length < 2 || i < 0;
+  $('plPos').textContent = i >= 0 ? `${i + 1} / ${l.length}` : '';
 }
-async function plGo(d) {
-  const i = plList.findIndex((x) => x.id === plClip?.id), t = plList[i + d];
-  if (i < 0 || !t) return;
+async function plOpen(t) {
   const full = t.url || t.blob || t.frames ? t : await getAny(t.id);
   if (!full) { toast('Klippet kan ikke åbnes'); return; }
   openClip(full, { coach: plCoach, keep: true });
 }
+async function plGo(d) {
+  const l = plVis(), i = l.findIndex((x) => x.id === plClip?.id), t = l[i + d];
+  if (i < 0 || !t) return;
+  plOpen(t);
+}
+function plClose() { $('player').hidden = true; plV.pause(); clearTimeout(plTimer); drawReset(false); undoBar(); }
+// Træner: slet med ét tryk (Fortryd i bjælken) og gå straks til næste klip i listen
+$('plDel').onclick = () => {
+  const c = plClip; if (!c || !c.id) return;
+  const l = plVis(), i = l.findIndex((x) => x.id === c.id), nx = i >= 0 ? l[i + 1] || l[i - 1] : null;
+  if (!softDel([c], () => { if (!$('player').hidden) openClip(c, { coach: plCoach, keep: true }); })) return;
+  if (nx) plOpen(nx); else plClose();
+};
+$('plG').onchange = async (e) => {
+  const c = plClip, g = +e.target.value; if (!c || !c.id) return;
+  if (!(await setClipG(c.id, g))) { e.target.value = String(c.g || 0); return; }
+  c.g = g; const m = plList.find((x) => x.id === c.id); if (m) m.g = g;
+  cardUpd(c.id, g);
+  $('plTitle').textContent = `${plName(c)} · ${fmtTime(c.at)}`;
+  $('plPrev').hidden = !(c.g > 0 && (c.blob || c.url));
+};
 async function openClip(id, o = {}) {
   const c = typeof id === 'object' ? id : await getClip(id);
   if (!c) return;
@@ -1439,7 +1459,10 @@ async function openClip(id, o = {}) {
   plClip = c; plRate = o.keep ? plRate : 1; $('plSlow').textContent = plRate === 1 ? 'Slowmotion' : 'Normal fart';
   $('plSpeed').querySelectorAll('[data-r]').forEach((b) => { const on = +b.dataset.r === plRate; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   $('plTitle').textContent = `${plName(c)} · ${fmtTime(c.at)}`;
-  $('player').hidden = false; plV.dataset.blob = ''; plV.loop = plLoop; plNavUpd();
+  const coachUI = plCoach && trainerOk && !document.body.classList.contains('gymnast') && !!c.id;
+  $('plG').hidden = $('plDel').hidden = !coachUI;
+  if (coachUI) $('plG').innerHTML = gOpts(c.g || 0);
+  $('player').hidden = false; undoBar(); plV.dataset.blob = ''; plV.loop = plLoop; plNavUpd();
   $('plPrev').hidden = !(c.g > 0 && (c.blob || c.url));
   if (plUrl) { URL.revokeObjectURL(plUrl); plUrl = null; }
   if (c.url) {
@@ -1477,7 +1500,7 @@ async function playFrames(fr) {
   };
   tick();
 }
-$('plClose').onclick = () => { $('player').hidden = true; plV.pause(); clearTimeout(plTimer); drawReset(false); };
+$('plClose').onclick = () => plClose();
 async function plSwap() { // skift fra link til lokal fil, så spoling er glat
   const c = plClip;
   if (!c?.url || plV.dataset.blob === c.id) return;
@@ -2016,6 +2039,7 @@ function show(v) {
   if (v !== 'clips' && v !== 'setup' && trainerOk) lockTrainer(); // forlader trænerpanelet: lås det
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['live', 'clips', 'mine', 'setup']) $(id).hidden = id !== v;
+  if (v !== 'clips') { selMode = false; selIds.clear(); }
   if (v === 'clips') renderClips();
   if (v === 'mine') renderMine();
   if (v === 'setup') renderSetup();
@@ -2037,7 +2061,7 @@ let lastTouch = 0, clipsIds = new Set();
 ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel', 'scroll', 'keydown', 'input'].forEach((e) => document.addEventListener(e, () => { lastTouch = Date.now(); }, { capture: true, passive: true }));
 function listBusy() {
   const v = $('clips');
-  return Date.now() - lastTouch < 3000 || v.scrollTop > 8 || !$('player').hidden || !$('cmp').hidden || !!cmpPick
+  return Date.now() - lastTouch < 3000 || v.scrollTop > 8 || selMode || undoStack.length > 0 || !$('player').hidden || !$('cmp').hidden || !!cmpPick
     || document.activeElement?.tagName === 'SELECT' || !!v.querySelector('[data-sure]');
 }
 async function clipsNote() {
@@ -2227,6 +2251,100 @@ async function delAny(id) {
   if (cloudTrainer && (c?.cloud || remoteCache.has(id)) && path) { await sb.storage.from('clips').remove([path]); await sb.from('clips').delete().eq('id', id); }
 }
 
+// Slet med Fortryd: et tryk skjuler klippet med det samme overalt, og en bjælke med "Fortryd" står i UNDO_MS.
+// Først når tiden er gået, slettes klippet for alvor (lokalt og i skyen via delAny). Forlades appen (skjult),
+// slettes det, der venter. Bjælken viser den seneste handling; Fortryd igen fortryder den før.
+const UNDO_MS = 8000;
+const liveClips = async () => (await allClips()).filter((c) => !delPend.has(c.id) && !delDone.has(c.id)); // uden slettede (også dem, der kan fortrydes)
+const delPend = new Set(), delDone = new Set(); // venter på sletning / slettet i denne session
+let undoStack = []; // [{label, t0, timer, commit(), undo()}]
+function pushUndo(o) {
+  o.t0 = Date.now(); o.timer = setTimeout(() => undoCommit(o), UNDO_MS);
+  undoStack.push(o); undoBar(); return o;
+}
+async function undoCommit(o) {
+  if (!undoStack.includes(o)) return;
+  clearTimeout(o.timer); undoStack = undoStack.filter((x) => x !== o); undoBar();
+  try { await o.commit?.(); } catch (e) { console.warn('kunne ikke gennemføre', e); }
+}
+function undoEntry(o) { // false: allerede gennemført (for sent at fortryde)
+  if (!o || !undoStack.includes(o)) return false;
+  clearTimeout(o.timer); undoStack = undoStack.filter((x) => x !== o); undoBar();
+  o.undo?.(); return true;
+}
+function undoBar() {
+  const b = $('undoBar'), o = undoStack[undoStack.length - 1];
+  b.hidden = !o;
+  if (assigning) asUndoLbl();
+  if (!o) return;
+  $('undoTxt').textContent = o.label;
+  const i = $('undoT'), left = Math.max(0, UNDO_MS - (Date.now() - o.t0));
+  i.style.animation = 'none'; void i.offsetWidth; i.style.animation = `undoT ${left}ms linear forwards`;
+  undoPos();
+}
+// bjælken må ikke dække det, man trykker på: i afspilleren over betjeningen, i Tildel nederst i videoen, ved massevalg over valgbjælken
+function undoPos() {
+  const b = $('undoBar'); if (b.hidden) return;
+  let el = null;
+  if (!$('player').hidden) el = [...$('player').querySelectorAll('.ctl')].find((x) => x.offsetParent);
+  else if (view === 'clips' && $('asV')) el = document.querySelector('.asVid');
+  else if (view === 'clips' && $('selBar')) el = $('selBar');
+  if (!el) { b.style.bottom = ''; return; }
+  const r = el.getBoundingClientRect(), inVid = el.classList.contains('asVid');
+  b.style.bottom = `${Math.max(8, Math.round(innerHeight - (inVid ? r.bottom - 4 : r.top) + 8))}px`;
+}
+$('clips').addEventListener('scroll', undoPos, { passive: true });
+addEventListener('resize', undoPos);
+$('undoBtn').onclick = () => undoEntry(undoStack[undoStack.length - 1]);
+document.addEventListener('visibilitychange', () => { if (document.hidden) [...undoStack].forEach(undoCommit); });
+// clips: klip-objekter (mindst id). onUndo kaldes, hvis sletningen fortrydes.
+function softDel(clips, onUndo) {
+  const ids = clips.map((c) => c.id).filter((id) => id && !delPend.has(id) && !delDone.has(id));
+  if (!ids.length) return null;
+  ids.forEach((id) => delPend.add(id));
+  const n = ids.length;
+  const o = pushUndo({
+    ids, label: n === 1 ? 'Klippet er slettet' : `${n} klip er slettet`,
+    commit: async () => {
+      let bad = 0;
+      for (const id of ids) {
+        try { await delAny(id); delDone.add(id); } catch (e) { bad++; console.warn('kunne ikke slette', e); }
+        delPend.delete(id);
+      }
+      if (bad) toast(bad === 1 ? 'Et klip kunne ikke slettes' : `${bad} klip kunne ikke slettes`);
+      clipMarks(); setRec();
+    },
+    undo: () => { ids.forEach((id) => delPend.delete(id)); clipMarks(); if (!$('player').hidden) plNavUpd(); onUndo?.(ids); },
+  });
+  clipMarks();
+  return o;
+}
+// kort i Klip-listen: slettede bliver stående som "Slettet" (med Fortryd), så listen ikke hopper
+function clipMarks() {
+  document.querySelectorAll('#clipsWrap .clip[data-id]').forEach((el) => {
+    const id = el.dataset.id, pend = delPend.has(id), gone = pend || delDone.has(id);
+    el.classList.toggle('gone', gone);
+    let ov = el.querySelector('.goneOv');
+    if (gone && !ov) { ov = document.createElement('div'); ov.className = 'goneOv'; el.append(ov); }
+    if (!gone && ov) ov.remove();
+    if (gone && ov.dataset.p !== String(pend)) {
+      ov.dataset.p = String(pend);
+      ov.innerHTML = `<b>Slettet</b>${pend ? '<button class="acc">Fortryd</button>' : ''}`;
+      if (pend) ov.querySelector('button').onclick = () => undoEntry(undoStack.find((o) => o.ids && o.ids.includes(id)));
+    }
+  });
+}
+// kort i Klip-listen opdateres på stedet, når navnet ændres (ingen genopbygning, ingen hop)
+function cardUpd(id, g) {
+  const el = document.querySelector(`#clipsWrap .clip[data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.classList.toggle('unk', !g);
+  const who = el.querySelector('.who'); if (who) { who.classList.toggle('unk', !g); who.textContent = g ? gName(g) : 'Ukendt'; }
+  const s = el.querySelector('select[data-g]'); if (s) s.value = String(g || 0);
+  const c = clipPool.find((x) => x.id === id); if (c) c.g = g;
+}
+const gOpts = (sel) => `<option value="0"${!sel ? ' selected' : ''}>Ukendt</option><option value="${TEAM}"${sel === TEAM ? ' selected' : ''}>Holdet (alle kan se)</option>` + S.roster.map((g) => `<option value="${g.n}"${g.n === sel ? ' selected' : ''}>${esc(gName(g.n))}</option>`).join('');
+
 // Træninger = de lokale datoer (dayNum), der har klip. day: null = seneste træning, 'all' = alle, ellers et dayNum.
 const clipsF = { g: 'all', day: null }; // filter huskes, mens appen er åben
 let clipsSel = 'all'; // den træning, Klip-listen sidst viste (til pillen med nye klip)
@@ -2252,12 +2370,14 @@ function trainSel(trains) {
   return trains.length ? trains[0].k : 'all';
 }
 const clockOf = (ms) => new Date(ms).toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+let selMode = false; const selIds = new Set(); // massevalg i Klip-listen
 async function renderClips() {
-  assigning = false;
+  assigning = false; asQ = null;
+  if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
   const w = $('clipsWrap');
   if (!trainerOk) return pinScreen(w, 'Klip', renderClips);
   w.innerHTML = w.innerHTML || '<p class="muted">Henter klip …</p>';
-  const list = await allClips(); clipPool = list; clipsIds = new Set(list.map((c) => c.id));
+  const list = await liveClips(); clipPool = list; clipsIds = new Set(list.map((c) => c.id));
   const onlyUnk = w.dataset.unk === '1';
   const trains = trainList(list), sel = trainSel(trains), selT = trains.find((t) => t.k === sel);
   clipsSel = sel;
@@ -2265,31 +2385,35 @@ async function renderClips() {
   const shown = list.filter((c) => (!onlyUnk || !c.g) && (clipsF.g === 'all' || c.g === +clipsF.g)
     && (sel === 'all' || dayNum(c.at) === sel));
   plList = shown;
-  const opts = (sel) => `<option value="0"${!sel ? ' selected' : ''}>Ukendt</option><option value="${TEAM}"${sel === TEAM ? ' selected' : ''}>Holdet (alle kan se)</option>` + S.roster.map((g) => `<option value="${g.n}"${g.n === sel ? ' selected' : ''}>${esc(gName(g.n))}</option>`).join('');
+  for (const id of [...selIds]) if (!shown.some((c) => c.id === id)) selIds.delete(id);
   const fopts = `<option value="all"${clipsF.g === 'all' ? ' selected' : ''}>Alle gymnaster</option><option value="0"${clipsF.g === '0' ? ' selected' : ''}>Ukendt</option><option value="${TEAM}"${clipsF.g === String(TEAM) ? ' selected' : ''}>Holdet</option>`
     + S.roster.map((g) => `<option value="${g.n}"${clipsF.g === String(g.n) ? ' selected' : ''}>${esc(gName(g.n))}</option>`).join('');
   const groups = [];
   for (const c of shown) { const k = dayNum(c.at); const last = groups[groups.length - 1]; if (last && last.k === k) last.l.push(c); else groups.push({ k, at: c.at, l: [c] }); }
   const chip = (k, name, n, u) => `<button data-day="${k}" aria-pressed="${sel === k}"><b>${esc(name)}</b><span>${n} klip${u ? ` · <em>${u} ${u === 1 ? 'ukendt' : 'ukendte'}</em>` : ''}</span></button>`;
   const card = (c) => `
-      <div class="clip${c.g ? '' : ' unk'}">
-        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="Afspil">${PLAY_SVG}<span>${num(c.dur)} s</span></button>
+      <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
+        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode ? 'Vælg' : 'Afspil'}">${selMode ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
           <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>
-          <select data-g="${esc(c.id)}" aria-label="Gymnast">${opts(c.g)}</select>
+          <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
           <button class="bad ghost" data-del="${esc(c.id)}">Slet</button></div></div>`;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
   w.innerHTML = `<div class="row"><h2 style="flex:1">Klip</h2>
       <button id="assignBtn" class="acc"${unkN ? '' : ' disabled'}>Tildel ukendte${selT ? ' fra ' + esc(trainName(selT.at)) : ''} (${unkN})</button>
       <button id="unkBtn" class="${onlyUnk ? 'on' : ''}">Kun ukendte</button>
+      <button id="selBtn" class="${selMode ? 'on' : ''}"${shown.length ? '' : ' disabled'}>Vælg flere</button>
       <button id="cmpBtn" class="${cmpPick ? 'on' : ''}">${cmpPick ? 'Vælg 2 klip …' : 'Sammenlign'}</button>
       <button id="lockBtn" class="ghost">Lås</button></div>
     ${list.length ? `<div class="trains" id="trains" role="group" aria-label="Træning">${chip('all', 'Alle', list.length, unkAll)}${trains.map((t) => chip(t.k, trainName(t.at, true), t.n, t.u)).join('')}</div>` : ''}
     <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select>
       <span class="muted">${shown.length} ${clipsF.g !== 'all' || onlyUnk ? `af ${selT ? selT.n : list.length} ` : ''}klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}</span></div>
-    <p class="muted">${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.</p>
-    ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid">${g.l.map(card).join('')}</div>`).join('')
-      : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}`;
+    <p class="muted">${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ' <b style="color:var(--ink)">Tryk på klippene for at vælge dem.</b>' : ''}</p>
+    ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid${selMode ? ' picking' : ''}">${g.l.map(card).join('')}</div>`).join('')
+      : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}
+    ${selMode ? `<div class="selBar" id="selBar"><b id="selN"></b><button id="selAll">Vælg alle ${shown.length}</button>
+      <select id="selG" aria-label="Sæt navn på de valgte"><option value="">Sæt navn …</option>${gOpts(-99).replace(' selected', '')}</select>
+      <button id="selDel" class="bad">Slet</button><button id="selEnd" class="acc">Færdig</button></div>` : ''}`;
   const tr = $('trains');
   if (tr) {
     if (sl != null) tr.scrollLeft = sl;
@@ -2298,13 +2422,17 @@ async function renderClips() {
   }
   $('unkBtn').onclick = () => { w.dataset.unk = onlyUnk ? '0' : '1'; renderClips(); };
   $('fG').onchange = (e) => { clipsF.g = e.target.value; renderClips(); };
-  if ($('assignBtn')) $('assignBtn').onclick = () => { asLast = null; clipsF.day = sel; renderAssign(0); };
+  if ($('assignBtn')) $('assignBtn').onclick = () => { selMode = false; selIds.clear(); clipsF.day = sel; renderAssign(0); };
   $('lockBtn').onclick = () => lockTrainer(true);
-  $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; renderClips(); };
+  $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
+  $('selBtn').onclick = () => { selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
   w.querySelectorAll('[data-play]').forEach((b) => {
     if (cmpPick && cmpPick.some((x) => x.id === b.dataset.play)) b.closest('.clip').classList.add('sel');
     b.onclick = async () => {
-      const c = await getAny(b.dataset.play);
+      const id = b.dataset.play;
+      if (delPend.has(id) || delDone.has(id)) return;
+      if (selMode) { if (selIds.has(id)) selIds.delete(id); else selIds.add(id); b.closest('.clip').classList.toggle('sel', selIds.has(id)); selUpd(); return; }
+      const c = await getAny(id);
       if (!c) return;
       if (cmpPick) return pickForCompare(c, b, renderClips);
       plList = shown;
@@ -2312,16 +2440,49 @@ async function renderClips() {
     };
   });
   w.querySelectorAll('[data-g]').forEach((s) => (s.onchange = async () => {
-    await setClipG(s.dataset.g, +s.value); renderClips();
+    const g = +s.value;
+    if (await setClipG(s.dataset.g, g)) cardUpd(s.dataset.g, g);
   }));
-  w.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-    if (confirm2(b, 'Tryk igen for at slette')) { await delAny(b.dataset.del); renderClips(); }
-  }));
+  // ét tryk sletter: kortet bliver stående som "Slettet" med Fortryd, og bjælken nederst kan fortryde i 8 sekunder
+  w.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => softDel([{ id: b.dataset.del }])));
+  clipMarks();
+  if (!selMode) return;
+  const selShown = () => shown.filter((c) => selIds.has(c.id) && !delPend.has(c.id) && !delDone.has(c.id));
+  function selUpd() {
+    const n = selShown().length;
+    $('selN').textContent = n ? `${n} valgt` : 'Ingen valgt';
+    $('selDel').textContent = n ? `Slet ${n}` : 'Slet'; $('selDel').disabled = !n; $('selG').disabled = !n;
+    const all = shown.filter((c) => !delPend.has(c.id) && !delDone.has(c.id));
+    $('selAll').textContent = n && n === all.length ? 'Fravælg alle' : `Vælg alle ${all.length}`;
+  }
+  selUpd();
+  $('selAll').onclick = () => {
+    const all = shown.filter((c) => !delPend.has(c.id) && !delDone.has(c.id));
+    const on = selShown().length !== all.length;
+    selIds.clear(); if (on) all.forEach((c) => selIds.add(c.id));
+    w.querySelectorAll('.clip[data-id]').forEach((el) => el.classList.toggle('sel', selIds.has(el.dataset.id)));
+    selUpd();
+  };
+  $('selEnd').onclick = () => { selMode = false; selIds.clear(); renderClips(); };
+  const unsel = () => { selIds.clear(); w.querySelectorAll('.clip.sel').forEach((el) => el.classList.remove('sel')); selUpd(); };
+  $('selDel').onclick = () => { const l = selShown(); if (!l.length) return; softDel(l); unsel(); };
+  $('selG').onchange = async (e) => {
+    const s = e.target, raw = s.value, g = +raw, l = selShown(); s.value = '';
+    if (raw === '' || !l.length || !Number.isFinite(g)) return;
+    s.disabled = true; $('selDel').disabled = true;
+    const was = l.map((c) => ({ id: c.id, g: c.g || 0 }));
+    let ok = 0;
+    for (const c of l) { if (await setClipG(c.id, g)) { cardUpd(c.id, g); ok++; } }
+    unsel();
+    pushUndo({ label: `${ok} klip: ${gName(g)}`, undo: async () => { for (const x of was) if (await setClipG(x.id, x.g)) cardUpd(x.id, x.g); } });
+  };
 }
 
 let mineData = null; // { n, name, clips:[{id,at,dur,thumb,url}] } fra skyen
-// Hurtig tildeling: ét ukendt klip ad gangen, tryk på gymnastens nummer.
-let asUrl = null, assigning = false, asLast = null; // asLast: sidste tildeling, så den kan fortrydes
+// Hurtig tildeling: ét ukendt klip ad gangen. Klippet looper, et tryk på et navn (eller Slet) går straks videre.
+let asUrl = null, assigning = false;
+let asQ = null; // { all, trains, sel, q: klip i rækkefølge (ældste først), i, hist: [{t:'g', c, g0, to} | {t:'del', c, o}] }
+let asRate = 1, asTok = 0, asChain = Promise.resolve();
 async function setClipG(id, g) {
   let c = null;
   try { c = await getClip(id); if (c) { c.g = g; await putClip(c); } }
@@ -2332,60 +2493,214 @@ async function setClipG(id, g) {
   }
   return true;
 }
-async function asUndo() {
-  if (!asLast) return;
-  const { id, g0, at } = asLast; asLast = null;
-  await setClipG(id, g0);
-  if (clipsF.day !== 'all' && at != null && dayNum(at) !== clipsF.day) clipsF.day = dayNum(at); // fortryd kan føre tilbage til en anden træning
-  renderAssign(0, id);
-}
+const asGone = (c) => delPend.has(c.id) || delDone.has(c.id);
+const asSave = (id, g) => (asChain = asChain.then(() => setClipG(id, g)).catch(() => false)); // i rækkefølge, også ved hurtige tryk
 async function renderAssign(skip, focusId) {
   assigning = true;
   const w = $('clipsWrap');
   if (!trainerOk) return pinScreen(w, 'Klip', renderClips);
-  const all = await allClips(), trains = trainList(all);
+  const all = await liveClips(), trains = trainList(all);
   if (clipsF.day == null) clipsF.day = trainSel(trains);
-  const sel = clipsF.day, selName = sel === 'all' ? '' : trainName(dayAt(sel));
-  const unk = all.filter((c) => !c.g && (sel === 'all' || dayNum(c.at) === sel)).reverse(); // ældste først
-  if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
-  if (focusId) { const k = unk.findIndex((x) => x.id === focusId); if (k >= 0) skip = k; }
-  skip = Math.max(0, skip);
-  if (!unk.length || skip >= unk.length) {
-    const next = sel === 'all' ? null : trains.find((t) => t.u && t.k !== sel);
-    const msg = unk.length ? `Du har sprunget de resterende${sel === 'all' ? '' : ' fra ' + selName} over.` : sel === 'all' ? 'Alle spring har fået et nummer.' : `Alle klip fra ${selName} har fået et nummer.`;
-    w.innerHTML = `<div class="empty" style="margin-top:20px">${esc(msg)}</div><div class="row" style="justify-content:center;margin-top:12px">${asLast ? '<button id="asUndo0">Fortryd</button>' : ''}<button id="asBack"${next ? '' : ' class="acc"'}>Tilbage til klip</button>${next ? `<button class="acc" id="asNext">Fortsæt med ${esc(trainName(next.at))} (${next.u})</button>` : ''}</div>`;
+  const sel = clipsF.day;
+  const q = all.filter((c) => !c.g && (sel === 'all' || dayNum(c.at) === sel)).reverse(); // ældste først
+  asQ = { all, trains, sel, q, i: 0, hist: [] };
+  let i = Math.max(0, skip || 0);
+  if (focusId) { const k = q.findIndex((x) => x.id === focusId); if (k >= 0) i = k; }
+  w.innerHTML = '';
+  asShow(i < q.length ? i : -1);
+}
+// næste ukendte efter i (eller -1)
+function asNextUnk(i) { const q = asQ.q; for (let j = i + 1; j < q.length; j++) if (!q[j].g && !asGone(q[j])) return j; return -1; }
+function asNextAny(i) { const q = asQ.q; for (let j = i + 1; j < q.length; j++) if (!asGone(q[j])) return j; return -1; }
+function asPrevAny(i) { const q = asQ.q; for (let j = Math.min(i, q.length) - 1; j >= 0; j--) if (!asGone(q[j])) return j; return -1; }
+// samme træning, i tidsrækkefølge, uden slettede
+const asDay = (c) => asQ.all.filter((x) => dayNum(x.at) === dayNum(c.at) && !asGone(x)).sort((a, b) => a.at - b.at);
+function asPrevG(c) { // gymnasten på det nærmeste tidligere klip med navn
+  let best = null;
+  for (const x of asQ.all) if (x.g > 0 && x.at < c.at && dayNum(x.at) === dayNum(c.at) && !asGone(x) && (!best || x.at > best.at)) best = x;
+  return best ? best.g : 0;
+}
+// Forslag: gymnasterne springer ofte i fast rækkefølge. Hvem kom efter den forrige gymnast sidst (i dag vægter mest),
+// hvem kom før den næste, og hvem har ventet længst i dag. Ingen billedgenkendelse – kun rækkefølgen.
+function asSuggest(c) {
+  const day = dayNum(c.at), sc = new Map(), add = (g, v) => { if (g > 0) sc.set(g, (sc.get(g) || 0) + v); };
+  const seq = asQ.all.filter((x) => !asGone(x) && x.id !== c.id).sort((a, b) => a.at - b.at);
+  const d = seq.filter((x) => dayNum(x.at) === day);
+  const prev = [...d].reverse().find((x) => x.at < c.at && x.g > 0), next = d.find((x) => x.at > c.at && x.g > 0);
+  // par af klip direkte efter hinanden (begge med navn, forskellige gymnaster)
+  for (let k = 1; k < seq.length; k++) {
+    const a = seq[k - 1], b = seq[k];
+    if (!(a.g > 0 && b.g > 0) || a.g === b.g || (a.at < c.at && b.at > c.at)) continue;
+    const w = dayNum(a.at) === day ? 3 : 1;
+    if (prev && a.g === prev.g) add(b.g, w);
+    if (next && b.g === next.g) add(a.g, w * 0.7);
+  }
+  // i dag: den der har ventet længst siden sit sidste spring (før dette klip) får lidt ekstra
+  const lastAt = new Map();
+  for (const x of d) if (x.g > 0 && x.at < c.at) lastAt.set(x.g, x.at);
+  const wait = [...lastAt.entries()].sort((a, b) => a[1] - b[1]);
+  wait.forEach(([g], k) => add(g, 0.5 * (1 - k / Math.max(1, wait.length))));
+  if (prev) sc.delete(prev.g); // "Samme som forrige" har sin egen knap
+  return [...sc.entries()].filter(([g]) => S.roster.some((r) => r.n === g)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([g]) => g);
+}
+function asTodaySet(c) {
+  const s = new Set();
+  for (const x of asQ.all) if (x.g > 0 && dayNum(x.at) === dayNum(c.at) && !asGone(x)) s.add(x.g);
+  if (dayNum(c.at) === dayNum(Date.now())) for (const g of Object.values(ciData().map)) if (+g > 0) s.add(+g); // tjekket ind i dag
+  return s;
+}
+const asNameBtn = (n, on, cls = '') => {
+  const r = S.roster.find((x) => x.n === n), nm = n === TEAM ? 'Holdet' : r && r.name ? r.name : `Nr. ${n}`;
+  return `<button class="asN${cls}${on ? ' on' : ''}" data-as="${n}"><b>${esc(nm)}</b>${n > 0 && r && r.name ? `<span>${n}</span>` : ''}</button>`;
+};
+function asUndoLbl() {
+  const b = $('asUndo'); if (!b || !asQ) return;
+  const h = asQ.hist[asQ.hist.length - 1];
+  b.disabled = !h;
+  b.title = b.lastChild.textContent = !h ? 'Fortryd' : h.t === 'g' ? `Fortryd: ${h.to === TEAM ? 'Holdet' : ciName(h.to)}` : 'Fortryd sletning';
+  b.setAttribute('aria-label', b.title);
+}
+function asSkeleton() {
+  const w = $('clipsWrap'), Q = asQ;
+  const dopts = Q.trains.filter((t) => t.u || t.k === Q.sel);
+  const nU = Q.all.filter((x) => !x.g).length;
+  const daySel = `<select id="asDayS" aria-label="Træning"><option value="all"${Q.sel === 'all' ? ' selected' : ''}>Alle træninger (${nU})</option>${dopts.map((t) => `<option value="${t.k}"${t.k === Q.sel ? ' selected' : ''}>${esc(trainName(t.at, true))} (${t.u})</option>`).join('')}</select>`;
+  const ic = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  w.innerHTML = `<div class="asWrap">
+    <div class="row asHead"><h2>Hvem springer?</h2><span id="asInfo" class="muted"></span><span class="asDay">${daySel}</span><button id="asDone">Færdig</button></div>
+    <div class="asProg" aria-hidden="true"><i id="asProgI"></i></div>
+    <div class="asMain">
+      <div class="asStick">
+        <div class="asVid"><video id="asV" playsinline webkit-playsinline muted loop autoplay disablepictureinpicture disableremoteplayback></video><img id="asImg" alt="" hidden><div id="asLoad" class="asLoad">Henter klip …</div><div id="asTap" aria-hidden="true"></div></div>
+        <div class="row asNav">
+          <button id="asPrev" aria-label="Forrige klip">${ic('<path d="M15 5l-7 7 7 7"/>')}<span class="long">Forrige</span></button>
+          <button id="asSkip">Spring over${ic('<path d="M9 5l7 7-7 7"/>')}</button>
+          <button id="asUndo" disabled>${ic('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>')}<span>Fortryd</span></button>
+          <div class="seg" id="asSpeed" role="group" aria-label="Hastighed"><button data-r="1">1×</button><button data-r="0.5">0,5×</button><button data-r="0.25">0,25×</button></div>
+        </div>
+      </div>
+      <div class="asSide">
+        <div class="asAct"><button id="asSame" class="acc"></button><button id="asDel" class="bad">${ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}Slet · ikke et spring</button></div>
+        <h3 class="asH">Forslag <small class="muted">ud fra rækkefølgen</small></h3><div id="asSug" class="asGrid sug"></div>
+        <h3 class="asH" id="asTodayH">I dag</h3><div id="asToday" class="asGrid"></div>
+        <h3 class="asH" id="asRestH">Andre</h3><div id="asRest" class="asGrid"></div>
+      </div>
+    </div></div>`;
+  const v = $('asV');
+  ['loadeddata', 'playing'].forEach((e) => v.addEventListener(e, () => { $('asLoad').hidden = true; }));
+  v.addEventListener('error', () => { if (v.getAttribute('src')) { $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false; } });
+  $('asDone').onclick = () => { renderClips(); };
+  $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
+  $('asPrev').onclick = () => { const j = asPrevAny(asQ.i); if (j >= 0) asShow(j); };
+  $('asSkip').onclick = () => asShow(asNextUnk(asQ.i));
+  $('asUndo').onclick = asUndo;
+  $('asDel').onclick = asDelete;
+  $('asSame').onclick = () => { const g = +$('asSame').dataset.g; if (g) asPick(g); };
+  $('asSpeed').onclick = (e) => { const b = e.target.closest('[data-r]'); if (!b) return; asRate = +b.dataset.r; asSpeedUpd(); };
+  w.querySelector('.asSide').onclick = (e) => { const b = e.target.closest('[data-as]'); if (b) asPick(+b.dataset.as); };
+  // tryk på videoen = pause/afspil, stryg vandret = forrige/næste
+  const t = $('asTap'); let d = null;
+  t.onpointerdown = (e) => { d = { x: e.clientX, y: e.clientY, t: Date.now() }; };
+  t.onpointercancel = () => { d = null; };
+  t.onpointerup = (e) => {
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y, dt = Date.now() - d.t; d = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0) $('asSkip').click(); else $('asPrev').click(); return; }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 600 && !v.hidden) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+  };
+}
+function asSpeedUpd() {
+  const v = $('asV'); if (!v) return;
+  v.defaultPlaybackRate = asRate; v.playbackRate = asRate;
+  $('asSpeed').querySelectorAll('[data-r]').forEach((b) => { const on = +b.dataset.r === asRate; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+async function asShow(i) {
+  const Q = asQ, w = $('clipsWrap');
+  if (!assigning || !Q) return;
+  const tok = ++asTok;
+  if (i < 0 || i >= Q.q.length || asGone(Q.q[i])) {
+    // færdig (eller resten sprunget over)
+    if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
+    Q.i = Q.q.length;
+    const left = Q.q.filter((c) => !c.g && !asGone(c)), selName = Q.sel === 'all' ? '' : trainName(dayAt(Q.sel));
+    const next = Q.sel === 'all' ? null : Q.trains.find((t) => t.k !== Q.sel && Q.all.some((c) => !c.g && !asGone(c) && dayNum(c.at) === t.k));
+    const msg = left.length ? `Du har sprunget ${left.length} ${left.length === 1 ? 'klip' : 'klip'} over.` : Q.sel === 'all' ? 'Alle spring har fået et navn.' : `Alle klip fra ${selName} har fået et navn.`;
+    w.innerHTML = `<div class="empty" style="margin-top:20px">${esc(msg)}</div><div class="row" style="justify-content:center;margin-top:12px">
+      ${Q.hist.length ? '<button id="asUndo0">Fortryd sidste</button>' : ''}${left.length ? `<button id="asLeft">Vis de oversprungne (${left.length})</button>` : ''}
+      <button id="asBack"${next || left.length ? '' : ' class="acc"'}>Tilbage til klip</button>${next ? `<button class="acc" id="asNext">Fortsæt med ${esc(trainName(next.at))}</button>` : ''}</div>`;
     $('asBack').onclick = renderClips;
-    if (asLast) $('asUndo0').onclick = asUndo;
-    if (next) $('asNext').onclick = () => { clipsF.day = next.k; asLast = null; renderAssign(0); };
+    if ($('asUndo0')) $('asUndo0').onclick = asUndo;
+    if ($('asLeft')) $('asLeft').onclick = () => asShow(Q.q.indexOf(left[0]));
+    if (next) $('asNext').onclick = () => { clipsF.day = next.k; renderAssign(0); };
     return;
   }
-  const dopts = trains.filter((t) => t.u || t.k === sel);
-  const daySel = `<select id="asDayS" aria-label="Træning"><option value="all"${sel === 'all' ? ' selected' : ''}>Alle træninger (${all.filter((x) => !x.g).length})</option>${dopts.map((t) => `<option value="${t.k}"${t.k === sel ? ' selected' : ''}>${esc(trainName(t.at, true))} (${t.u})</option>`).join('')}</select>`;
-  const c = await getAny(unk[skip].id);
-  const list = S.roster; // alle gymnaster: navn hvis det findes, ellers Nr. N
-  w.innerHTML = `<div class="row"><h2 style="flex:1">Hvem springer? <span class="muted" style="font-size:16px;font-weight:500">${sel === 'all' ? '' : esc(trainName(c.at, true)) + ' · '}${skip + 1} af ${unk.length}${c.tag ? ' · Skilt ' + esc(c.tag) : ''}${c.d ? ' · ' + esc(c.d) : ''} · ${esc(sel === 'all' ? fmtTime(c.at) : clockOf(c.at))}</span></h2>
-      <span class="asDay">${daySel}</span><button id="asDone">Færdig</button></div>
-    <div style="background:#000;border-radius:12px;overflow:hidden;max-height:52vh;display:grid;place-items:center">
-      ${c.blob || c.url ? '<video id="asV" playsinline muted autoplay loop style="width:100%;max-height:52vh;object-fit:contain"></video>' : `<img src="${safeThumb(c.thumb)}" alt="" style="width:100%;max-height:52vh;object-fit:contain">`}
-    </div>
-    <div class="row" style="margin-top:12px"><button id="asPrev"${skip ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Forrige klip</button><button id="asSkip">Spring over</button><button id="asUndo"${asLast ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>Fortryd${asLast ? ': ' + esc(gName(asLast.to)) : ''}</button></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(96px,1fr));margin-top:12px">
-      ${list.map((g) => `<button data-as="${g.n}" style="min-height:64px;display:grid;gap:2px"><b style="font-size:24px">${g.n}</b><span style="font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${g.name ? esc(g.name) : 'Nr. ' + g.n}</span></button>`).join('')}
-    </div>
-    <div class="row" style="margin-top:12px"><button id="asSlow" class="ghost">Slowmotion</button><button id="asDel" class="bad ghost">Slet klip (ikke et spring)</button></div>`;
-  if (c.blob || c.url) { const v = $('asV'); if (c.blob) { asUrl = URL.createObjectURL(c.blob); v.src = asUrl; } else { v.src = c.url; remoteBlobUrl(c).then((u) => { if (u && u !== c.url && $('asV') === v) { const t = v.currentTime, r = v.playbackRate; v.src = u; v.addEventListener('loadedmetadata', () => { v.currentTime = t; v.playbackRate = r; v.play().catch(() => {}); }, { once: true }); } }); } v.play().catch(() => {}); $('asSlow').onclick = () => { v.playbackRate = v.playbackRate === 1 ? 0.4 : 1; $('asSlow').textContent = v.playbackRate === 1 ? 'Slowmotion' : 'Normal fart'; }; }
-  else $('asSlow').hidden = true;
-  w.querySelectorAll('[data-as]').forEach((b) => (b.onclick = async () => { const prev = { id: c.id, g0: c.g || 0, to: +b.dataset.as, at: c.at }; if (!(await setClipG(c.id, +b.dataset.as))) return; asLast = prev; toast(`Gemt: ${gName(+b.dataset.as)}`); renderAssign(skip); }));
-  $('asSkip').onclick = () => renderAssign(skip + 1);
-  $('asPrev').onclick = () => renderAssign(skip - 1);
-  $('asUndo').onclick = asUndo;
-  $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
-  $('asDone').onclick = () => { if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; } renderClips(); };
-  $('asDel').onclick = async (e) => {
-    if (!confirm2(e.target, 'Tryk igen for at slette')) return;
-    await delAny(c.id);
-    renderAssign(skip);
-  };
+  if (!$('asV')) asSkeleton();
+  if (Q.i !== i) $('clips').scrollTop = 0; // nyt klip: forslagene står altid samme sted
+  Q.i = i;
+  const c = Q.q[i];
+  w.querySelector('.asWrap').dataset.id = c.id; // hvilket klip der vises (til test og fejlsøgning)
+  const vis = Q.q.filter((x) => !asGone(x)), pos = vis.indexOf(c) + 1, left = vis.filter((x) => !x.g).length;
+  $('asInfo').textContent = `${Q.sel === 'all' ? fmtTime(c.at) : 'kl. ' + clockOf(c.at)} · ${pos} af ${vis.length} · ${left} uden navn${c.tag ? ' · Skilt ' + c.tag : ''}${c.d ? ' · ' + c.d : ''}`;
+  $('asProgI').style.width = `${vis.length ? Math.round(((vis.length - left) / vis.length) * 100) : 100}%`;
+  $('asPrev').disabled = asPrevAny(i) < 0;
+  $('asSkip').disabled = asNextUnk(i) < 0 && !!c.g;
+  // navneknapper
+  const pg = asPrevG(c), sug = asSuggest(c), today = asTodaySet(c);
+  const sm = $('asSame'); sm.dataset.g = pg || ''; sm.disabled = !pg;
+  sm.innerHTML = `<span>Samme som forrige${pg ? `: <b>${esc(pg === TEAM ? 'Holdet' : ciName(pg))}</b>` : ''}</span>`;
+  $('asSug').innerHTML = sug.length ? sug.map((g) => asNameBtn(g, c.g === g, ' sugB')).join('') : '<p class="muted asNone">Forslag kommer, når et par klip har fået navn.</p>';
+  const tl = S.roster.filter((r) => today.has(r.n)), rest = S.roster.filter((r) => !today.has(r.n));
+  $('asToday').innerHTML = tl.map((r) => asNameBtn(r.n, c.g === r.n)).join('');
+  $('asTodayH').hidden = $('asToday').hidden = !tl.length;
+  $('asRest').innerHTML = rest.map((r) => asNameBtn(r.n, c.g === r.n)).join('') + asNameBtn(TEAM, c.g === TEAM, ' team');
+  $('asRestH').textContent = tl.length ? 'Andre' : 'Gymnaster';
+  asUndoLbl(); asSpeedUpd(); undoPos();
+  // video: lokalt klip direkte, skyklip via remoteBlobUrl (hentes én gang; aldrig direkte fra linket)
+  const v = $('asV'), img = $('asImg'), ld = $('asLoad');
+  ld.textContent = 'Henter klip …'; ld.hidden = false;
+  v.poster = safeThumb(c.thumb); img.hidden = true; v.hidden = false;
+  v.removeAttribute('src'); v.load();
+  if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
+  const full = await getAny(c.id).catch(() => null);
+  if (tok !== asTok) return;
+  let u = null;
+  if (full?.blob) u = asUrl = URL.createObjectURL(full.blob);
+  else if (full?.url) { u = await remoteBlobUrl(full); if (tok !== asTok) return; }
+  if (!u) { v.hidden = true; img.src = safeThumb(c.thumb); img.hidden = !img.getAttribute('src'); ld.hidden = !!img.getAttribute('src'); ld.textContent = 'Kun et stillbillede'; return; }
+  v.src = u; asSpeedUpd(); v.play().catch(() => {});
+  // hent kun det næste skyklip i forvejen, så bladring føles øjeblikkelig
+  const n = asNextUnk(i), nc = n >= 0 ? Q.q[n] : null;
+  if (nc && nc.remote) getAny(nc.id).then((f) => { if (f && f.url && !f.blob && asTok === tok) remoteBlobUrl(f); }).catch(() => {});
+}
+function asPick(g) {
+  const Q = asQ, c = Q && Q.q[Q.i];
+  if (!c || asGone(c)) return;
+  const g0 = c.g || 0, i = Q.i;
+  if (g0 !== g) {
+    c.g = g; Q.hist.push({ t: 'g', c, g0, to: g });
+    asSave(c.id, g).then((ok) => { if (ok === false) { c.g = g0; Q.hist = Q.hist.filter((h) => h.c !== c || h.t !== 'g'); if (asQ === Q && Q.i === i) asShow(i); } });
+  }
+  asShow(asNextUnk(i));
+}
+function asDelete() {
+  const Q = asQ, c = Q && Q.q[Q.i];
+  if (!c || asGone(c)) return;
+  const i = Q.i, h = { t: 'del', c };
+  h.o = softDel([c], () => { Q.hist = Q.hist.filter((x) => x !== h); if (assigning && asQ === Q) asShow(Q.q.indexOf(c)); });
+  if (!h.o) return;
+  Q.hist.push(h);
+  asShow(asNextUnk(i));
+}
+function asUndo() {
+  const Q = asQ; if (!Q) return;
+  // sletninger, der allerede er gennemført, kan ikke fortrydes: spring dem over
+  while (Q.hist.length && Q.hist[Q.hist.length - 1].t === 'del' && !undoStack.includes(Q.hist[Q.hist.length - 1].o)) Q.hist.pop();
+  const h = Q.hist[Q.hist.length - 1];
+  if (!h) { asUndoLbl(); return; }
+  if (h.t === 'del') { undoEntry(h.o); return; } // onUndo viser klippet igen
+  Q.hist.pop();
+  h.c.g = h.g0; asSave(h.c.id, h.g0);
+  asShow(Q.q.indexOf(h.c));
 }
 
 async function renderMine() {
