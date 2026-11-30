@@ -818,20 +818,51 @@ function toNorm(e) {
 
 // ---------- Springgenkendelse ----------
 let prevMot = null, motAbove = 0, active = null, lastAbove = 0, camCalmUntil = 0;
+// Person tæt på kameraet (går forbi iPad'en, bærer noget): én stor klat bevægelse, der rører billedets kant
+// (siden eller bunden) og er høj, eller en stor del af billedet, der har ændret sig på et halvt sekund.
+// En gymnast i luftfeltet er lille-til-mellemstor og rører ikke kanten. Mens det står på (og NEAR.hold s efter)
+// tæller bevægelse i felterne ikke. Et spring, der var i gang, beholdes kun, hvis feltet var stille i NEAR.gap s
+// før personen kom, eller personen endnu ikke har nået luftfeltet (kommer ind fra kanten); ellers var det personen selv.
+const NEAR = { cell: 12, cellMin: 0.08, rows: 6, cells: 10, occ: 18, occBack: 0.5, frames: 2, hold: 1.0, gap: 0.4, laneBack: 0.5 };
+let nearRun = 0, nearUntil = -1e9, nearB = null;
+const motHist = []; // {t, g}: gråtonebilleder til sammenligning NEAR.occBack s tilbage
+function nearBlob(cells, GW, GH) {
+  // største sammenhængende klat af celler med bevægelse (8-naboer)
+  const seen = new Uint8Array(GW * GH), st = [];
+  let best = null;
+  for (let k = 0; k < cells.length; k++) {
+    if (!cells[k] || seen[k]) continue;
+    let n = 0, x0 = GW, x1 = -1, y0 = GH, y1 = -1;
+    seen[k] = 1; st.push(k);
+    while (st.length) {
+      const q = st.pop(), qx = q % GW, qy = (q / GW) | 0;
+      n++; if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = qx + dx, ny = qy + dy;
+        if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+        const r = ny * GW + nx;
+        if (cells[r] && !seen[r]) { seen[r] = 1; st.push(r); }
+      }
+    }
+    if (!best || n > best.n) best = { n, x0, x1, y0, y1 };
+  }
+  return best;
+}
 let springs = []; // {id,start,end,votes,state}
 let lockFrom = null; // ringbuffer må ikke slette billeder efter dette tidspunkt, før klip er lavet
 let springNo = 0;
-function resetSpringState() { active = null; springs = []; lockFrom = null; motAbove = 0; }
+function resetSpringState() { active = null; springs = []; lockFrom = null; motAbove = 0; nearRun = 0; nearUntil = -1e9; motHist.length = 0; }
 function motion(t) {
   motX.drawImage(cam, 0, 0, MOT_W, MOT_H);
   const d = motX.getImageData(0, 0, MOT_W, MOT_H).data;
   const g = new Uint8Array(MOT_W * MOT_H);
   for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-  if (!prevMot) { prevMot = g; return; }
+  if (!prevMot) { prevMot = g; motHist.length = 0; return; }
   const diff = new Uint8Array(g.length);
   let allCh = 0;
   for (let k = 0; k < g.length; k++) if (Math.abs(g[k] - prevMot[k]) > 26) { diff[k] = 1; allCh++; }
   prevMot = g;
+  const near = nearCheck(t, g, diff);
   // højeste andel bevægelse i et af felterne (hvert felt måles for sig, så et lille felt ikke drukner)
   let frac = 0, inCh = 0, inN = 0;
   for (const z of preset().zones) {
@@ -863,21 +894,71 @@ function motion(t) {
   if (t < camCalmUntil) { active = null; motAbove = 0; laneT = new WeakMap(); return; }
   if (S.clipOn === false) { active = null; motAbove = 0; laneT = new WeakMap(); return; } // klip slået fra, fx under teknik
   if (ci.open) { active = null; motAbove = 0; laneT = new WeakMap(); return; } // indtjekning: ingen spring imens
-  laneStep(t, diff);
+  if (near) {
+    if (t > nearUntil) nearStart(t);
+    nearUntil = t + NEAR.hold;
+  }
+  const passing = t < nearUntil; // nogen går tæt forbi kameraet: bevægelsen i felterne er dem
+  laneStep(t, diff, passing);
+  if (passing) { active = null; motAbove = 0; return; }
   const above = frac > th;
   if (above) lastMove = now();
   if (!active) {
     motAbove = above ? motAbove + 1 : 0;
-    if (motAbove >= 2) { active = { start: t - 0.1, fg: 0 }; lastAbove = t; }
+    if (motAbove >= 2) { active = { start: t - 0.1, fg: 0, cut: null }; lastAbove = t; }
   } else {
-    if (above) lastAbove = t;
+    if (above) {
+      // pause i feltet: husk hvor springet kunne slutte, hvis en forbipasserende overtager bagefter
+      if (t - lastAbove >= NEAR.gap) active.cut = { end: lastAbove, fg: active.fg };
+      lastAbove = t;
+    }
     if (outside > FG_LIMIT) active.fg++;
     if (t - active.start > 8) { active = null; motAbove = 0; return; } // nogen står i feltet
-    if (t - lastAbove > 0.7) {
-      const dur = lastAbove - active.start;
-      if (dur >= 0.25 && dur <= 6 && active.fg < 3) { newSpring(active.start, lastAbove); preset().zones.forEach((z) => z.type !== 'lane' && detFlash(z)); }
-      active = null; motAbove = 0;
-    }
+    if (t - lastAbove > 0.7) { airDone(lastAbove, active.fg); active = null; motAbove = 0; }
+  }
+}
+function airDone(end, fg) {
+  const dur = end - active.start;
+  if (dur >= 0.25 && dur <= 6 && fg < 3) { newSpring(active.start, end); preset().zones.forEach((z) => z.type !== 'lane' && detFlash(z)); }
+}
+function nearCheck(t, g, diff) {
+  // 1) største klat på et groft gitter (16×9 celler): rører siden/bunden og er høj nok
+  const C = NEAR.cell, GW = Math.floor(MOT_W / C), GH = Math.floor(MOT_H / C), cnt = new Uint16Array(GW * GH);
+  for (let y = 0; y < GH * C; y++) { const r = ((y / C) | 0) * GW; for (let x = 0; x < GW * C; x++) if (diff[y * MOT_W + x]) cnt[r + ((x / C) | 0)]++; }
+  const min = C * C * NEAR.cellMin, cells = new Uint8Array(GW * GH);
+  for (let k = 0; k < cnt.length; k++) cells[k] = cnt[k] >= min ? 1 : 0;
+  const b = nearBlob(cells, GW, GH);
+  const big = b && (b.x0 === 0 || b.x1 === GW - 1 || b.y1 === GH - 1) && b.y1 - b.y0 + 1 >= NEAR.rows && b.n >= NEAR.cells;
+  // 2) stor del af billedet ændret i forhold til for et halvt sekund siden (også ensfarvet tøj, der dækker feltet)
+  const lh = motHist[motHist.length - 1];
+  if (lh && (t < lh.t || t - lh.t > 1)) motHist.length = 0; // kameraskift/pause: start forfra
+  motHist.push({ t, g });
+  if (motHist.length > 90) motHist.shift();
+  while (motHist.length > 2 && motHist[1].t <= t - NEAR.occBack) motHist.shift();
+  let occ = 0;
+  if (motHist.length > 1 && t - motHist[0].t >= NEAR.occBack * 0.8) {
+    const o = motHist[0].g;
+    for (let k = 0; k < g.length; k += 2) if (Math.abs(g[k] - o[k]) > 26) occ++;
+    occ = (occ * 2 / g.length) * 100;
+  }
+  nearB = big ? { x0: b.x0 / GW, x1: (b.x1 + 1) / GW, y0: b.y0 / GH, y1: (b.y1 + 1) / GH } : null;
+  nearRun = big || occ >= NEAR.occ ? nearRun + 1 : 0;
+  return nearRun >= NEAR.frames;
+}
+function nearStart(t) {
+  // et spring i gang: behold kun den del, der sluttede med en pause i feltet, før personen kom
+  if (active) {
+    // personen er kommet ind fra kanten og har endnu ikke nået luftfeltet: bevægelsen i feltet var en anden (springet)
+    const m = 0, away = nearB && preset().zones.every((z) => z.type === 'lane' || nearB.x1 < z.x0 - m || nearB.x0 > z.x1 + m || nearB.y1 < z.y0 - m || nearB.y0 > z.y1 + m);
+    const c = away || t - lastAbove >= NEAR.gap ? { end: lastAbove, fg: active.fg } : active.cut;
+    if (c) airDone(c.end, c.fg);
+    active = null; motAbove = 0;
+  }
+  // baner: glem det sidste stykke bevægelse (personen på vej ind)
+  for (const z of preset().zones) {
+    if (z.type !== 'lane') continue;
+    const T = laneT.get(z);
+    if (T) T.path = T.path.filter((p) => p.t < t - NEAR.laneBack);
   }
 }
 const FG_LIMIT = 12; // % af billedet uden for felterne, der bevæger sig samtidig
@@ -914,7 +995,7 @@ function laneMask(z) {
   laneM.set(z, m);
   return m;
 }
-function laneStep(t, diff) {
+function laneStep(t, diff, passing) {
   const zs = preset().zones, lanes = zs.filter((z) => z.type === 'lane');
   lanes.forEach((z, k) => {
     const L = laneMask(z);
@@ -924,7 +1005,7 @@ function laneStep(t, diff) {
     detSet(z, (n / L.idx.length) * 100 / LANE.sens);
     let T = laneT.get(z);
     if (!T) { T = { path: [], lastPush: 0, lastCheck: 0 }; laneT.set(z, T); }
-    if ((n / L.idx.length) * 100 > LANE.sens && n >= 4 && t - T.lastPush >= 0.1) {
+    if (!passing && (n / L.idx.length) * 100 > LANE.sens && n >= 4 && t - T.lastPush >= 0.1) {
       T.path.push({ t, u: su / n, x: sx2 / n, y: sy2 / n }); T.lastPush = t; lastMove = now();
     }
     while (T.path.length && t - T.path[0].t > LANE.keep) T.path.shift();
