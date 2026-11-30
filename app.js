@@ -865,6 +865,7 @@ function motion(t) {
   if (ci.open) { active = null; motAbove = 0; laneT = new WeakMap(); return; } // indtjekning: ingen spring imens
   laneStep(t, diff);
   const above = frac > th;
+  if (above) lastMove = now();
   if (!active) {
     motAbove = above ? motAbove + 1 : 0;
     if (motAbove >= 2) { active = { start: t - 0.1, fg: 0 }; lastAbove = t; }
@@ -924,7 +925,7 @@ function laneStep(t, diff) {
     let T = laneT.get(z);
     if (!T) { T = { path: [], lastPush: 0, lastCheck: 0 }; laneT.set(z, T); }
     if ((n / L.idx.length) * 100 > LANE.sens && n >= 4 && t - T.lastPush >= 0.1) {
-      T.path.push({ t, u: su / n, x: sx2 / n, y: sy2 / n }); T.lastPush = t;
+      T.path.push({ t, u: su / n, x: sx2 / n, y: sy2 / n }); T.lastPush = t; lastMove = now();
     }
     while (T.path.length && t - T.path[0].t > LANE.keep) T.path.shift();
     if (T.path.length && t - T.lastCheck >= 0.25) { T.lastCheck = t; if (laneCheck(T, t, lanes.length > 1 ? `${preset().name} · bane ${k + 1}` : preset().name, k)) detFlash(z); }
@@ -962,14 +963,30 @@ function newSpring(start, end, opt = {}) {
   springNo++;
   const s = { id: `${Date.now()}-${springNo}`, key, near: opt.near || null, d: opt.d || preset().name, start, end, vt: Math.round((cam.currentTime - (now() - start)) * 10) / 10, votes: {}, state: 'reading', wall: Date.now() - (now() - start) * 1000 };
   springs.push(s);
+  for (const h of tagHist) tagVote(s, h.t, h.found);
   if (lockFrom === null || start - 1.5 < lockFrom) lockFrom = start - 1.5;
   toast(`Spring fundet · læser nummer …`);
 }
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130192714'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130223025'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
+// Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
+// Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
+// så et nyt spring også får de læsninger, der kom før det blev fundet.
+const TAG_BEFORE = 2.5; // sekunder før springets slut, hvor et skilt også tæller
+const tagHist = []; // {t, found}
+let lastMove = -1e9; // sidens ur: seneste bevægelse i et felt
+const tagWin = (s, t) => t >= Math.max(s.start, s.end - TAG_BEFORE) && t <= s.end + TAG_WINDOW;
+function tagVote(s, t, found) {
+  if (s.state !== 'reading' || !tagWin(s, t)) return;
+  for (const f of found) {
+    if (s.near && (Math.abs(f.x - s.near.x) > 0.15 || f.y > s.near.y + 0.08 || f.y < s.near.y - 0.45)) continue; // andre baner
+    const v = s.votes[f.id] || (s.votes[f.id] = { w: 0, n: 0, xs: [], ys: [] });
+    v.w += f.size; v.n++; v.xs.push(f.x); v.ys.push(f.y);
+  }
+}
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
   const { t, found, dim } = e.data;
@@ -977,23 +994,18 @@ if (worker) worker.onmessage = (e) => {
   if (t !== tagReq) return; // svar på en opgivet læsning (fx fra før kameraskiftet)
   tagBusy = false; tagReq = null;
   if (tagKind === 'ci') { ciOnRead(found); return; }
-  for (const s of springs) {
-    if (s.state !== 'reading' || t < s.end - 0.2 || t > s.end + TAG_WINDOW) continue;
-    for (const f of found) {
-      if (s.near && (Math.abs(f.x - s.near.x) > 0.15 || f.y > s.near.y + 0.08 || f.y < s.near.y - 0.45)) continue; // andre baner
-      const v = s.votes[f.id] || (s.votes[f.id] = { w: 0, n: 0, xs: [], ys: [] });
-      v.w += f.size; v.n++; v.xs.push(f.x); v.ys.push(f.y);
-    }
-  }
+  tagHist.push({ t, found });
+  while (tagHist.length && t - tagHist[0].t > 20) tagHist.shift();
+  for (const s of springs) tagVote(s, t, found);
 };
 function maybeReadTags(t) {
   const reading = springs.filter((s) => s.state === 'reading');
   for (const s of reading) if (t > s.end + TAG_WINDOW) finishSpring(s);
   if (tagBusy && now() - tagSent > 1.5) { tagBusy = false; tagReq = null; } // hængt billede/baggrundstråd: opgiv
   if (!worker || tagBusy) return;
-  const forSpring = !ci.front && springs.some((s) => s.state === 'reading' && t >= s.end - 0.2);
   // afstand mellem læsninger måles med sidens eget ur (kameraets tidsstempler kan skifte ur ved kameraskift)
   const tn = now();
+  const forSpring = !ci.front && !ci.open && (springs.some((s) => s.state === 'reading') || (S.clipOn !== false && tn - lastMove < 3));
   if (forSpring) { if (tn - lastTag < 0.22) return; }
   else if (!ciWantsRead() || tn - lastTag < CI_READ_GAP) return; // indtjekning: ca. 4 læsninger/s
   const vw = cam.videoWidth, vh = cam.videoHeight;
@@ -2803,7 +2815,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130192714';
+const APP_VERSION = '20261130223025';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
