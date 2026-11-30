@@ -701,7 +701,7 @@ function openZoneEdit() {
   zoneMode = true; zoneEdit = preset().zones.map((z) => ({ ...z })); lanePts = []; setZoneKind('air');
   $('zoneName').value = preset().name;
   $('zoneDel').hidden = S.presets.length < 2;
-  $('zoneHelp').hidden = false;
+  $('zoneHelp').hidden = false; zonePlace();
 }
 $('presetSel').onchange = (e) => {
   if (e.target.value === 'new') {
@@ -736,8 +736,40 @@ function setZoneKind(k) {
   for (const b of $('zoneKind').children) b.classList.toggle('on', b.dataset.k === k);
   $('zoneTxt').textContent = ZONE_TXT[k];
   // baner ligger typisk nederst i billedet: flyt hjælpeboksen op, så den ikke dækker
-  const h = $('zoneHelp'); h.style.top = k === 'lane' ? '12px' : ''; h.style.bottom = k === 'lane' ? 'auto' : '';
+  // (har træneren selv flyttet boksen, bliver den, hvor den er)
+  const h = $('zoneHelp'); if (!zonePos) { h.style.top = k === 'lane' ? '12px' : ''; h.style.bottom = k === 'lane' ? 'auto' : ''; }
 }
+// Hjælpeboksen kan trækkes væk (håndtaget øverst) og gøres lille, så den ikke dækker, mens felterne stilles ind.
+// Placeringen huskes, til siden genindlæses.
+let zonePos = null;
+function zonePlace() {
+  const h = $('zoneHelp');
+  if (!zonePos || h.hidden) return;
+  const st = $('stage').getBoundingClientRect(), r = h.getBoundingClientRect();
+  const x = Math.max(4, Math.min(st.width - r.width - 4, zonePos.x)), y = Math.max(4, Math.min(st.height - r.height - 4, zonePos.y));
+  Object.assign(h.style, { left: x + 'px', top: y + 'px', bottom: 'auto', transform: 'none' });
+}
+{
+  const g = $('zoneGrip'); let d = null;
+  g.addEventListener('pointerdown', (e) => {
+    const h = $('zoneHelp'), r = h.getBoundingClientRect(), st = $('stage').getBoundingClientRect();
+    d = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, st };
+    try { g.setPointerCapture(e.pointerId); } catch {}
+    g.classList.add('on'); e.preventDefault();
+  });
+  g.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    zonePos = { x: e.clientX - d.st.left - d.dx, y: e.clientY - d.st.top - d.dy }; zonePlace();
+  });
+  const end = (e) => { if (d && e.pointerId === d.id) { d = null; g.classList.remove('on'); } };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => zonePlace());
+}
+$('zoneMin').onclick = () => {
+  const h = $('zoneHelp'), m = h.classList.toggle('min');
+  $('zoneMin').textContent = m ? 'Vis' : 'Gør lille'; $('zoneMin').setAttribute('aria-pressed', m);
+  zonePlace();
+};
 $('zoneKind').onclick = (e) => { const b = e.target.closest('button'); if (b) setZoneKind(b.dataset.k); };
 $('zoneDel').onclick = (e) => trainerGate(() => zoneDelTap(e));
 function zoneDelTap(e) {
@@ -936,7 +968,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130191507'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130192714'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
@@ -2771,7 +2803,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130191507';
+const APP_VERSION = '20261130192714';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });

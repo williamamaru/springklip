@@ -138,6 +138,13 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 .zonehelp #zoneTxt{flex:1 1 100%;text-align:center;line-height:1.4}
 .zonehelp #zoneName{width:170px;flex:0 1 170px}
 .zonehelp #zoneDel{margin-right:auto}
+.zonehelp .zhead{flex:1 1 100%;display:flex;align-items:center;gap:var(--s2);margin:calc(-1 * var(--s1)) 0 0}
+.zonehelp .zgrip{flex:1;display:flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;border:1px dashed var(--line-2);border-radius:var(--r-ctl);
+  color:var(--muted);font-size:var(--fs-s);font-weight:600;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.zonehelp .zgrip.on{cursor:grabbing;border-color:var(--acc);color:var(--ink)}
+.zonehelp.min{width:auto;padding:var(--s2)}
+.zonehelp.min>:not(.zhead){display:none!important}
+.zonehelp.min .zgrip{padding:0 var(--s3)}
 
 /* betjeningsbjælke */
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s1) var(--s4) var(--s3);background:var(--panel);border-top:1px solid var(--line)}
@@ -412,6 +419,10 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
       <div class="calmHint" id="calmHint" aria-hidden="true">Tryk for knapper</div>
       <button id="fsExit" class="ghost">Afslut fuld skærm</button>
       <div class="zonehelp" id="zoneHelp" hidden>
+        <div class="zhead">
+          <div class="zgrip" id="zoneGrip" role="button" aria-label="Flyt boksen: træk"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="18" r="1.6"/></g></svg>Træk her for at flytte boksen</div>
+          <button id="zoneMin" class="ghost" aria-pressed="false">Gør lille</button>
+        </div>
         <div class="grp seg" id="zoneKind" role="group" aria-label="Felttype"><button data-k="air" class="on">Luftfelt</button><button data-k="lane">Bane</button></div>
         <span id="zoneTxt">Træk et felt hen over luften, hvor gymnasterne er i luften på det redskab, der skal tælle. Op til 4 felter.</span>
         <label for="zoneName">Opstilling (redskab):</label>
@@ -556,6 +567,6 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
-<script src="app.js?v=20261130191507"></script>
+<script src="app.js?v=20261130192714"></script>
 </body>
 </html>
