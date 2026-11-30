@@ -172,8 +172,14 @@ async function startCamera(file) {
   try { await startCamera0(file); } finally { camStarting = false; $('startCam').disabled = false; }
 }
 // kameraet blev afbrudt (fx taget af en anden app eller frakoblet): vis startboksen igen, behold buffer og klip
+// iPad/iPhone (Safari) slukker det gamle kamera, når et nyt åbnes (fx frontkameraet til indtjekningen).
+// Det er ikke et tabt kamera: vent til skiftet er færdigt, og tjek så igen.
+let camSwitching = 0;
+const camSwap = async (fn) => { camSwitching++; try { return await fn(); } finally { camSwitching--; } };
 function camGone(st) {
+  if (camSwitching) { setTimeout(() => camGone(st), 300); return; }
   if (st !== stream || !running) return;
+  if (st.getVideoTracks().some((t) => t.readyState === 'live')) return;
   running = false; camLost = true; setRec();
   if (hold.on) holdStop();
   if (active) { const s0 = active.start; active = null; if (lastAbove - s0 >= 0.25) newSpring(s0, lastAbove); }
@@ -506,7 +512,7 @@ $('camSwitch').onclick = async () => {
   S.facing = S.facing === 'environment' ? 'user' : 'environment'; save();
   if (!running || !stream) return;
   try {
-    await camUse(await camGet(S.facing));
+    await camSwap(async () => camUse(await camGet(S.facing)));
     toast(S.facing === 'user' ? 'Frontkamera' : 'Bagkamera');
   } catch { toast('Kunne ikke skifte kamera'); }
 };
@@ -930,7 +936,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130174332'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130191507'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
@@ -1115,7 +1121,7 @@ function ciClose() {
 }
 // Under indtjekningen bruges frontkameraet, så gymnasten kan se navneknapperne, mens hun holder skiltet op.
 // S.facing ændres ikke: ved Luk skiftes tilbage til det kamera, der var valgt.
-const ciCamOp = (fn) => (ci.camOp = ci.camOp.then(fn).catch((e) => console.warn('kameraskift', e)));
+const ciCamOp = (fn) => (ci.camOp = ci.camOp.then(() => camSwap(fn)).catch((e) => console.warn('kameraskift', e)));
 async function ciToFront() {
   if (!ci.open || ci.front || !running || !stream || S.facing === 'user') return;
   if (hold.on) { ci.note = 'Holdomgang optager, så kameraet skiftes ikke. Stop holdomgang for at bruge frontkameraet.'; ciRender(); return; }
@@ -2765,7 +2771,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130174332';
+const APP_VERSION = '20261130191507';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
