@@ -1384,17 +1384,65 @@ function blobEvict(keep) {
     URL.revokeObjectURL(e.obj); blobC.delete(id); tot -= e.size;
   }
 }
+// Vedvarende cache (IndexedDB 'springklip-cache'): klip fra skyen hentes kun én gang pr. enhed, også efter genindlæsning.
+// v: videoer {id, blob, size, used}, højst KC_MAX (ældst brugte ud først). t: miniaturer {id, thumb}.
+// Baggrund 30/11: samme klip blev hentet 10-20 gange (afspilning direkte fra linket) → 1,5 GB på én aften.
+const KC_MAX = 400 * 1024 * 1024;
+let kcp = null;
+function kcDb() {
+  if (kcp) return kcp;
+  kcp = new Promise((res, rej) => {
+    const r = indexedDB.open('springklip-cache', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('v', { keyPath: 'id' }); r.result.createObjectStore('t', { keyPath: 'id' }); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }).catch(() => null);
+  return kcp;
+}
+async function kcTx(store, mode, fn) {
+  const d = await kcDb();
+  if (!d) return undefined;
+  return new Promise((res) => {
+    let out;
+    try {
+      const t = d.transaction(store, mode);
+      out = fn(t.objectStore(store));
+      t.oncomplete = () => res(out && 'result' in out ? out.result : out);
+      t.onerror = t.onabort = () => res(undefined);
+    } catch { res(undefined); }
+  });
+}
+const kcGet = (id) => kcTx('v', 'readonly', (st) => st.get(id));
+async function kcPut(id, blob) {
+  await kcTx('v', 'readwrite', (st) => st.put({ id, blob, size: blob.size, used: Date.now() }));
+  // ryd op: ældst brugte ud, til der er under loftet
+  const all = await kcTx('v', 'readonly', (st) => st.getAll());
+  if (!Array.isArray(all)) return;
+  let tot = all.reduce((a, e) => a + (e.size || 0), 0);
+  const old = all.filter((e) => e.id !== id).sort((a, b) => a.used - b.used), del = [];
+  for (const e of old) { if (tot <= KC_MAX) break; del.push(e.id); tot -= e.size || 0; }
+  if (del.length) await kcTx('v', 'readwrite', (st) => del.forEach((k) => st.delete(k)));
+}
+const kcDel = (id) => Promise.all([kcTx('v', 'readwrite', (st) => st.delete(id)), kcTx('t', 'readwrite', (st) => st.delete(id))]);
 async function remoteBlobUrl(c) {
-  if (!c.url) return null;
+  if (!c.url && !c.path) return null;
   const hit = blobC.get(c.id);
   if (hit) { blobC.delete(c.id); blobC.set(c.id, hit); return hit.obj; }
   if (!blobPend.has(c.id)) {
     blobPend.set(c.id, (async () => {
       try {
-        const r = await fetch(c.url);
-        if (!r.ok) throw 0;
-        const blob = await r.blob();
-        if (blob.size < 1000) throw 0;
+        let blob = null;
+        const k = await kcGet(c.id);
+        if (k && k.blob && k.blob.size >= 1000) { blob = k.blob; kcTx('v', 'readwrite', (st) => st.put({ ...k, used: Date.now() })); }
+        else {
+          const url = c.url || (await getAny(c.id))?.url;
+          if (!url) throw 0;
+          const r = await fetch(url);
+          if (!r.ok) throw 0;
+          blob = await r.blob();
+          if (blob.size < 1000) throw 0;
+          kcPut(c.id, blob);
+        }
         const e = { blob, obj: URL.createObjectURL(blob), size: blob.size };
         blobC.set(c.id, e); blobEvict(c.id);
         return e.obj;
@@ -1444,9 +1492,16 @@ async function openClip(id, o = {}) {
   if (plUrl) { URL.revokeObjectURL(plUrl); plUrl = null; }
   if (c.url) {
     plC.hidden = true; plV.hidden = false; plUrl = null;
-    plV.src = c.url; plV.playbackRate = plRate; plV.play().catch(() => {});
     const a = $('plSave'); a.hidden = false; a.removeAttribute('href'); a.removeAttribute('download');
-    remoteBlobUrl(c); // hent i baggrunden, så slowmotion kan spole lokalt
+    // hent hele filen én gang (eller tag den fra cachen) og afspil lokalt. Direkte fra linket henter Safari igen ved hver gentagelse.
+    plV.removeAttribute('src'); plV.load();
+    const slow = setTimeout(() => { if (plClip === c && !$('player').hidden) toast('Henter klip …'); }, 600);
+    remoteBlobUrl(c).then((u) => {
+      clearTimeout(slow);
+      if (plClip !== c || $('player').hidden) return;
+      if (u && u !== c.url) plV.dataset.blob = c.id;
+      plV.src = u || c.url; plV.playbackRate = plRate; plV.play().catch(() => {});
+    });
   } else if (c.blob) {
     plC.hidden = true; plV.hidden = false;
     plUrl = URL.createObjectURL(c.blob);
@@ -2191,18 +2246,34 @@ $('gateNo').onclick = gateClose;
 
 // Trænerens liste: klip på denne enhed + klip i skyen (fx optaget på en anden enhed).
 let remoteCache = new Map();
+const thumbMem = new Map(); // klip-id → miniature (fra cachen eller hentet én gang)
+let thumbsLoaded = false;
+async function thumbsFor(ids) {
+  if (!thumbsLoaded) { thumbsLoaded = true; const all = await kcTx('t', 'readonly', (st) => st.getAll()); if (Array.isArray(all)) all.forEach((e) => thumbMem.set(e.id, e.thumb)); }
+  const miss = ids.filter((id) => !thumbMem.has(id));
+  for (let i = 0; i < miss.length; i += 40) {
+    const part = miss.slice(i, i + 40);
+    const { data, error } = await sb.from('clips').select('id, thumb').in('id', part);
+    if (error || !data) return;
+    data.forEach((r) => thumbMem.set(r.id, r.thumb || ''));
+    kcTx('t', 'readwrite', (st) => data.forEach((r) => st.put({ id: r.id, thumb: r.thumb || '' })));
+  }
+}
 async function allClips() {
   const local = await listClips();
   if (!cloudTrainer) return local;
-  let { data, error } = await sb.from('clips').select('id, g, at, dur, path, thumb, d, tag').order('at', { ascending: false }).limit(500);
+  // uden miniaturer (ca. 32 kB pr. klip): listen hentes mange gange i løbet af en træning. Miniaturer hentes kun for klip, vi ikke har set.
+  let { data, error } = await sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500);
   // mangler kolonnen tag i skyen (ikke migreret endnu), hentes som før uden
-  if (error) ({ data, error } = await sb.from('clips').select('id, g, at, dur, path, thumb, d').order('at', { ascending: false }).limit(500));
+  if (error) ({ data, error } = await sb.from('clips').select('id, g, at, dur, path, d').order('at', { ascending: false }).limit(500));
   if (error) return local;
+  const localIds = new Set(local.map((c) => c.id));
+  await thumbsFor((data || []).filter((r) => !localIds.has(r.id)).map((r) => r.id));
   remoteCache = new Map();
   const byId = new Map(local.map((c) => [c.id, c]));
   const out = local.slice();
   for (const r of data || []) {
-    const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: r.thumb, d: r.d, tag: r.tag ?? null, cloud: true, remote: true };
+    const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: thumbMem.get(r.id) || '', d: r.d, tag: r.tag ?? null, cloud: true, remote: true };
     remoteCache.set(r.id, m);
     const l = byId.get(r.id);
     if (!l) out.push(m);
@@ -2215,12 +2286,15 @@ async function getAny(id) {
   if (c) return c;
   const m = remoteCache.get(id);
   if (!m || !sb) return null;
+  const mem = blobC.get(id);
+  if (mem) return { ...m, url: mem.obj };
   const hit = urlGet(id);
   if (hit) return { ...m, url: hit };
   const { data } = await sb.storage.from('clips').createSignedUrl(m.path, 3600);
   return { ...m, url: data?.signedUrl ? urlPut(id, data.signedUrl, Date.now() + 3600 * 1000) : null };
 }
 async function delAny(id) {
+  kcDel(id); const mem = blobC.get(id); if (mem) { URL.revokeObjectURL(mem.obj); blobC.delete(id); }
   const c = await getClip(id);
   if (c) await delClip(id);
   const path = c?.path || remoteCache.get(id)?.path;
