@@ -204,6 +204,9 @@ async function startCamera0(file) {
         video: { facingMode: S.facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
       });
       watchStream(stream);
+      // det valgte kamera (S.facing) er startet: blev frontkameraet fra indtjekningen afbrudt (camGone), må ci.front
+      // ikke blive hængende, ellers kommer der aldrig billeder, spring eller klip igen
+      ci.front = false;
       cam.src = '';
       cam.srcObject = stream;
     }
@@ -234,7 +237,15 @@ async function startCamera0(file) {
 async function keepAwake() {
   try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  encLast = performance.now(); // svar, der kom mens siden var skjult, er ikke en hængt baggrundstråd
+  if (running) {
+    keepAwake();
+    // iPad/iPhone sætter videoen på pause, når siden skjules: uden play() kommer der ingen billeder, klip eller forsinket visning
+    if (cam.paused && !cam.ended) cam.play().catch(() => {});
+  }
+});
 cam.addEventListener('ended', () => {
   running = false; setRec(); toast('Videoen er slut');
   fsOff();
@@ -264,8 +275,12 @@ function capLoop() {
 // JPEG-komprimeringen sker i en baggrundstråd (enc.js), så den ikke stjæler tid fra visningen.
 let encW = null, encPending = 0;
 try { if (typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype.convertToBlob && window.createImageBitmap) encW = new Worker('enc.js'); } catch { encW = null; }
+let encLast = 0; // sidste svar fra baggrundstråden
+// baggrundstråden kan ikke starte (fx enc.js ikke hentet på hallens net) eller går i stå: ellers kommer der aldrig flere billeder i bufferen
+const encGiveUp = () => { console.warn('baggrundstråden til billeder svarer ikke, bruger hovedtråden'); try { encW && encW.terminate(); } catch {} encW = null; encPending = 0; };
+if (encW) encW.onerror = encGiveUp;
 if (encW) encW.onmessage = (e) => {
-  encPending--;
+  encPending--; encLast = performance.now();
   if (e.data.blob) addFrame(e.data.t, e.data.blob);
   else if (e.data.err) { encW = null; } // baggrundstråden kan ikke: brug den gamle metode
 };
@@ -283,9 +298,11 @@ function onFrame(t) {
   updCap();
   // frontkameraet (under indtjekning) bruges kun til at læse skilte: ingen billeder i bufferen, ingen spring, ingen klip
   if (ci.front) { maybeReadTags(t); return; }
+  if (ENG !== 'h264' && encW && encPending >= 4 && performance.now() - encLast > 3000) encGiveUp();
   if (ENG === 'h264') h264Encode(t);
   else if (encW) {
     if (encPending < 4) {
+      if (!encPending) encLast = performance.now();
       encPending++;
       const w = CAP_W, h = CAP_H, ww = encW;
       createImageBitmap(cam).then((bmp) => ww.postMessage({ bmp, t, w, h, q: 0.75 }, [bmp])).catch(() => { encPending--; });
@@ -511,10 +528,15 @@ $('camSwitch').onclick = async () => {
   if (hold.on) { toast('Stop holdomgang først'); return; }
   S.facing = S.facing === 'environment' ? 'user' : 'environment'; save();
   if (!running || !stream) return;
+  let got = false;
   try {
-    await camSwap(async () => camUse(await camGet(S.facing)));
+    await camSwap(async () => { const ns = await camGet(S.facing); got = true; await camUse(ns); });
     toast(S.facing === 'user' ? 'Frontkamera' : 'Bagkamera');
-  } catch { toast('Kunne ikke skifte kamera'); }
+  } catch {
+    // det nye kamera kunne ikke åbnes: det gamle kører stadig, så valget skal også pege på det (ellers åbnes det forkerte ved næste start)
+    if (!got) { S.facing = S.facing === 'environment' ? 'user' : 'environment'; save(); }
+    toast('Kunne ikke skifte kamera');
+  }
 };
 // vælg billede ved tryk, og skjul knapperne når der ikke bliver rørt ved skærmen
 // Træk vandret på billedet for at spole: til venstre = tilbage i tid, til højre = frem mod live.
@@ -1076,7 +1098,8 @@ if (worker) worker.onmessage = (e) => {
   tagBusy = false; tagReq = null;
   if (tagKind === 'ci') { ciOnRead(found); return; }
   tagHist.push({ t, found });
-  while (tagHist.length && t - tagHist[0].t > 20) tagHist.shift();
+  // nyt ur efter kameraskift (tiden går baglæns): gamle læsninger ville ellers aldrig blive ryddet
+  while (tagHist.length && (t - tagHist[0].t > 20 || tagHist[0].t > t + 1)) tagHist.shift();
   for (const s of springs) tagVote(s, t, found);
 };
 function maybeReadTags(t) {
@@ -1368,11 +1391,18 @@ async function runClips() {
         const wait = s.end + 2.0 - now();
         if (wait > 0) await sleep(wait * 1000);
         const a = s.start - 1.5, b = s.end + 2.0;
-        let ok = false;
-        if (ring.length && ring[0].data) ok = await makeClip264(s, a, b);
+        let ok = false, job = null;
+        if (ring.length && ring[0].data) job = makeClip264(s, a, b);
         else {
           const frames = ring.filter((f) => f.t >= a && f.t <= b && f.blob);
-          if (frames.length > 5) ok = await makeClip(s, frames);
+          if (frames.length > 5) job = makeClip(s, frames);
+        }
+        // hænger et klip (fx en afkoder eller optager i Safari, der aldrig svarer), må køen ikke stå stille resten af træningen:
+        // så bliver bufferen låst (lockFrom) og vokser, til siden løber tør for hukommelse og genindlæses
+        if (job) {
+          let to;
+          try { ok = await Promise.race([job, new Promise((_, rej) => { to = setTimeout(() => rej(new Error('klippet tog for lang tid')), 90000); })]); }
+          finally { clearTimeout(to); }
         }
         if (ok && s.msg) toast(s.msg);
       } catch (e) { console.warn('klip fejlede', e); toast(saveErrMsg(e)); }
@@ -1401,7 +1431,7 @@ async function makeClip(s, frames) {
   const dur = frames[frames.length - 1].t - frames[0].t;
   const base = { id: s.id, d: s.d, at: s.wall, g: s.g || 0, tag: s.tag ?? null, dur: Math.round(dur * 10) / 10, thumb };
   const mime = pickMime();
-  if (mime && recC.captureStream) {
+  if (mime && recC.captureStream) try {
     const first = await createImageBitmap(frames[0].blob);
     recC.width = first.width; recC.height = first.height;
     recX.drawImage(first, 0, 0, recC.width, recC.height); first.close && first.close();
@@ -1421,10 +1451,14 @@ async function makeClip(s, frames) {
     }
     await sleep(120);
     rec.stop();
-    await stopped;
+    // kommer onstop aldrig (set i Safari), må køen ikke hænge for evigt: så låses bufferen og hukommelsen løber fuld
+    await Promise.race([stopped, sleep(5000)]);
     st.getTracks().forEach((tr) => tr.stop());
     const blob = new Blob(parts, { type: mime.split(';')[0] });
     if (blob.size > 1000) { const c = { ...base, blob, mime: blob.type }; await putClip(c); refreshLists(); setRec(); cloudUpload(c); return true; }
+  } catch (e) {
+    if (/quota|abort/i.test(`${e?.name} ${e?.message}`)) throw e; // fuldt lager: reserven kan heller ikke gemmes
+    console.warn('optagelse af klip fejlede, gemmer billederne i stedet', e);
   }
   // reserve: gem billederne og afspil dem i et canvas
   await putClip({ ...base, frames: frames.map((f) => ({ t: f.t - frames[0].t, blob: f.blob })) });
@@ -3140,19 +3174,30 @@ async function cloudNewCode(n) {
   if (error || !data) { toast('Kunne ikke lave ny kode i skyen'); return null; }
   return data;
 }
+const upNow = new Set(); // klip, der er ved at blive sendt op (nyt klip og cloudRetry må ikke sende det samme to gange)
 async function cloudUpload(c) {
-  if (!cloudTrainer || !c.blob || c.cloud) return false;
-  const ext = c.blob.type.includes('mp4') ? 'mp4' : 'webm';
-  const path = `${c.id}.${ext}`;
-  const up = await sb.storage.from('clips').upload(path, c.blob, { contentType: c.blob.type, upsert: true, cacheControl: '31536000' });
-  if (up.error) return false;
-  const row = { id: c.id, g: c.g || 0, at: new Date(c.at).toISOString(), dur: c.dur, path, thumb: c.thumb, d: c.d || null };
-  let ins = await sb.from('clips').upsert({ ...row, tag: c.tag ?? null });
-  if (ins.error) ins = await sb.from('clips').upsert(row); // skyen kender (endnu) ikke kolonnen tag
-  if (ins.error) return false;
-  const fresh = await getClip(c.id);
-  if (fresh) { fresh.cloud = true; fresh.path = path; await putClip(fresh); }
-  return true;
+  if (!cloudTrainer || !c.blob || c.cloud || upNow.has(c.id)) return false;
+  upNow.add(c.id);
+  try {
+    const ext = c.blob.type.includes('mp4') ? 'mp4' : 'webm';
+    const path = `${c.id}.${ext}`;
+    const up = await sb.storage.from('clips').upload(path, c.blob, { contentType: c.blob.type, upsert: true, cacheControl: '31536000' });
+    if (up.error) return false;
+    // klippet kan være slettet eller tildelt en gymnast, mens det blev sendt op (det tager tid på hallens net): brug det nyeste
+    let cur = await getClip(c.id);
+    if (!cur) { await sb.storage.from('clips').remove([path]); return false; } // slettet imens: må ikke dukke op igen i skyen
+    const row = { id: c.id, g: cur.g || 0, at: new Date(c.at).toISOString(), dur: c.dur, path, thumb: c.thumb, d: c.d || null };
+    let ins = await sb.from('clips').upsert({ ...row, tag: cur.tag ?? null });
+    if (ins.error) ins = await sb.from('clips').upsert(row); // skyen kender (endnu) ikke kolonnen tag
+    if (ins.error) return false;
+    cur = await getClip(c.id);
+    if (!cur) { await sb.storage.from('clips').remove([path]); await sb.from('clips').delete().eq('id', c.id); return false; }
+    if ((cur.g || 0) !== row.g) await sb.from('clips').update({ g: cur.g || 0 }).eq('id', c.id); // tildelt lige nu
+    // læs og skriv i samme transaktion, så en samtidig tildeling (setClipG) ikke bliver overskrevet
+    await tx('readwrite', async (s) => { const x = await reqP(s.get(c.id)); if (x) { x.cloud = true; x.path = path; s.put(x); } });
+    return true;
+  } catch (e) { console.warn('upload', e); return false; }
+  finally { upNow.delete(c.id); }
 }
 async function cloudRetry() {
   if (!cloudTrainer || cloudBusy) return;
@@ -3237,7 +3282,8 @@ let todayCount = 0;
 async function setRec() {
   $('recDot').classList.toggle('on', running);
   const start = new Date(); start.setHours(0, 0, 0, 0);
-  try { todayCount = (await listClips()).filter((c) => c.at >= start.getTime()).length; } catch {}
+  // tælles via indekset: at hente alle klip (med video og miniaturer) hvert 5. sekund belaster iPad'en over en lang træning
+  try { todayCount = await tx('readonly', (s) => reqP(s.index('at').count(IDBKeyRange.lowerBound(start.getTime())))); } catch {}
   const off = S.clipOn === false ? ' · klip slået fra' : '';
   $('recTxt').innerHTML = running ? `${off ? 'Live' : 'Optager'}${off} <span class="long">· ${todayCount} klip i dag</span>` : `Kamera slukket${off} <span class="long">· ${todayCount} klip i dag</span>`;
   $('recDot').classList.toggle('on', running && !off);
@@ -3462,7 +3508,7 @@ async function thumb264(ch, upto) {
   try {
     dec.configure(ch[0].cfg);
     for (let k = 0; k <= upto; k++) dec.decode(new EncodedVideoChunk({ type: ch[k].key ? 'key' : 'delta', timestamp: Math.round(ch[k].t * 1e6), data: ch[k].data }));
-    await dec.flush();
+    await Promise.race([dec.flush(), sleep(3000)]); // flush kan hænge, hvis afkoderen bliver taget af systemet
   } catch {}
   try { dec.close(); } catch {}
   const c = document.createElement('canvas'); c.width = 320; c.height = 180;
@@ -3475,5 +3521,5 @@ async function thumb264(ch, upto) {
 }
 
 // til test
-window.__springklip = { fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+window.__springklip = { tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
