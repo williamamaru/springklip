@@ -2363,9 +2363,12 @@ function undoPos() {
   if (!$('player').hidden) el = [...$('player').querySelectorAll('.ctl')].find((x) => x.offsetParent);
   else if (view === 'clips' && $('asV')) el = document.querySelector('.asVid');
   else if (view === 'clips' && $('selBar')) el = $('selBar');
-  if (!el) { b.style.bottom = ''; return; }
+  if (!el) { b.style.bottom = b.style.left = b.style.maxWidth = ''; return; }
   const r = el.getBoundingClientRect(), inVid = el.classList.contains('asVid');
   b.style.bottom = `${Math.max(8, Math.round(innerHeight - (inVid ? r.bottom - 4 : r.top) + 8))}px`;
+  // i Tildel: hold bjælken inden for videoen (i landskab ligger navneknapperne lige ved siden af)
+  b.style.left = inVid ? `${Math.round(r.left + r.width / 2)}px` : '';
+  b.style.maxWidth = inVid ? `${Math.round(r.width - 16)}px` : '';
 }
 $('clips').addEventListener('scroll', undoPos, { passive: true });
 addEventListener('resize', undoPos);
