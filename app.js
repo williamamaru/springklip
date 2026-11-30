@@ -50,6 +50,7 @@ function sanitizeS() {
   if (!(fin(S.keepDays) && S.keepDays >= 1)) S.keepDays = DEF.keepDays;
   if (S.facing !== 'user') S.facing = 'environment';
   if (typeof S.trainerHash !== 'string') S.trainerHash = '';
+  S.fill = S.fill === true;
   if (!(fin(S.trainerHashAt) && S.trainerHashAt >= 0)) S.trainerHashAt = 0;
   S.roster = Array.isArray(S.roster) ? S.roster.filter((g) => g && typeof g === 'object' && isFinite(+g.n) && +g.n > 0).map((g) => ({ ...g, n: Math.round(+g.n), name: typeof g.name === 'string' ? g.name : '', code: typeof g.code === 'string' ? g.code : '' })) : [];
   if (S.checkin && (typeof S.checkin !== 'object' || !S.checkin.map || typeof S.checkin.map !== 'object')) S.checkin = null;
@@ -350,9 +351,15 @@ function panes(cw, ch) {
   const w = cw / 2 - g / 2, h = ch / 2 - g / 2;
   return [{ x: 0, y: 0, w, h }, { x: cw / 2 + g / 2, y: 0, w, h }, { x: 0, y: ch / 2 + g / 2, w, h }, { x: cw / 2 + g / 2, y: ch / 2 + g / 2, w, h }];
 }
-function drawImg(img, R) {
-  if (S.flip) { sx.save(); sx.translate(R.x + R.w, R.y); sx.scale(-1, 1); sx.drawImage(img, 0, 0, R.w, R.h); sx.restore(); }
-  else sx.drawImage(img, R.x, R.y, R.w, R.h);
+// Udfyld skærm: billedet fylder hele feltet (kanterne beskæres) i stedet for sorte kanter
+function coverCrop(iw, ih, R) {
+  const s = Math.max(R.w / iw, R.h / ih), sw = R.w / s, sh = R.h / s;
+  return [(iw - sw) / 2, (ih - sh) / 2, sw, sh];
+}
+function drawImg(img, R, c) {
+  const d = (x, y) => (c ? sx.drawImage(img, c[0], c[1], c[2], c[3], x, y, R.w, R.h) : sx.drawImage(img, x, y, R.w, R.h));
+  if (S.flip) { sx.save(); sx.translate(R.x + R.w, R.y); sx.scale(-1, 1); d(0, 0); sx.restore(); }
+  else d(R.x, R.y);
 }
 function label(x, y, text, sub, dpr, on) {
   sx.save();
@@ -414,10 +421,11 @@ function drawLoop() {
     }
     const vb = ENG === 'h264' ? v.cur : v.cur && v.cur.bmp;
     const src = filling ? null : vb;
-    const R = fitRect(p.w, p.h, p.x, p.y, src ? src.displayWidth || src.width : CAP_W, src ? src.displayHeight || src.height : CAP_H);
+    const fill = S.fill && !S.showDet; // genkendelsen tegnes ovenpå hele billedet, så den kræver det ubeskårne billede
+    const R = fill ? { ...p } : fitRect(p.w, p.h, p.x, p.y, src ? src.displayWidth || src.width : CAP_W, src ? src.displayHeight || src.height : CAP_H);
     // mens forsinkelsen fyldes op, vises live-billedet, så man kan se at kameraet virker
-    if (filling && cam.readyState >= 2) drawImg(cam, R);
-    else if (vb) drawImg(vb, R);
+    if (filling && cam.readyState >= 2) drawImg(cam, R, fill ? coverCrop(cam.videoWidth || CAP_W, cam.videoHeight || CAP_H, R) : null);
+    else if (vb) drawImg(vb, R, fill ? coverCrop(vb.displayWidth || vb.width, vb.displayHeight || vb.height, R) : null);
     else { sx.fillStyle = '#9aa7b4'; sx.font = `${16 * dpr}px Arial`; sx.textAlign = 'center'; sx.fillText('Venter på kameraet …', p.x + p.w / 2, p.y + p.h / 2); sx.textAlign = 'start'; }
     const txt = (P.length > 1 ? LET[i] + '  ' : '') + (filling ? 'Live' : behind < 0.5 ? 'Live' : `Forsinket ${Math.round(behind)} s`);
     const sub = paused ? 'pause' : filling ? `forsinkelse om ${Math.max(1, Math.ceil(behind - have))} s` : (Math.abs(lags[i] - S.delays[i]) > 0.5 ? 'spolet' : '');
@@ -478,6 +486,8 @@ $('pause').onclick = () => {
 $('toDelay').onclick = () => { if (!needCam()) resetLags(); };
 $('flipBtn').onclick = () => { S.flip = !S.flip; save(); $('flipBtn').classList.toggle('on', S.flip); };
 $('flipBtn').classList.toggle('on', S.flip);
+$('fillBtn').onclick = () => { S.fill = !S.fill; save(); $('fillBtn').setAttribute('aria-pressed', S.fill); };
+$('fillBtn').setAttribute('aria-pressed', S.fill);
 const camGet = (facing, exact) => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: exact ? { exact: facing } : facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
 async function camUse(ns) {
   stream.getTracks().forEach((t) => t.stop());
@@ -918,7 +928,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130171909'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130173634'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
@@ -2745,6 +2755,7 @@ addEventListener('storage', (e) => {
     if (ch.some((k) => k === 'presets' || k === 'pi')) syncPresetUI();
     if (ch.some((k) => k === 'delay' || k === 'delays')) syncDelayUI();
     if (ch.includes('checkin')) { syncCiBtn(); ciRender(); }
+    if (ch.includes('fill')) $('fillBtn').setAttribute('aria-pressed', S.fill);
     const a = document.activeElement;
     if (ch.some((k) => k === 'roster' || k === 'keepDays' || k === 'sens') && trainerOk && $('setupWrap').querySelector('#sens') && !(a && a.closest && a.closest('#setupWrap') && /INPUT/.test(a.tagName))) renderSetup();
   } catch {}
@@ -2752,7 +2763,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130171909';
+const APP_VERSION = '20261130173634';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
