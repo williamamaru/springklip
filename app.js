@@ -345,7 +345,9 @@ function panes(cw, ch) {
   const n = S.views, g = 4 * (devicePixelRatio || 1);
   if (n === 1) return [{ x: 0, y: 0, w: cw, h: ch }];
   if (n === 2) {
-    if (cw / ch > 1.2) return [{ x: 0, y: 0, w: cw / 2 - g / 2, h: ch }, { x: cw / 2 + g / 2, y: 0, w: cw / 2 - g / 2, h: ch }];
+    // ved siden af hinanden eller over hinanden: vælg den, hvor kamerabilledet fylder mest (mindst sort / mindst beskæring)
+    const A = CAP_W / CAP_H, fitA = (w, h) => (w / h > A ? h * h * A : w * w / A);
+    if (fitA(cw / 2 - g / 2, ch) >= fitA(cw, ch / 2 - g / 2) * 0.98) return [{ x: 0, y: 0, w: cw / 2 - g / 2, h: ch }, { x: cw / 2 + g / 2, y: 0, w: cw / 2 - g / 2, h: ch }];
     return [{ x: 0, y: 0, w: cw, h: ch / 2 - g / 2 }, { x: 0, y: ch / 2 + g / 2, w: cw, h: ch / 2 - g / 2 }];
   }
   const w = cw / 2 - g / 2, h = ch / 2 - g / 2;
@@ -928,7 +930,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130173634'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130174332'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
@@ -2763,7 +2765,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130173634';
+const APP_VERSION = '20261130174332';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
