@@ -182,6 +182,11 @@ body.calm header,body.calm .bar{display:none}
 .calmHint{display:none;position:absolute;left:50%;bottom:var(--s3);transform:translateX(-50%);z-index:2;padding:6px var(--s4);border-radius:999px;
   background:rgb(0 0 0 / .6);border:1px solid var(--line-2);color:var(--ink-2);font-size:var(--fs-s);font-weight:600;pointer-events:none;white-space:nowrap}
 body.calm .calmHint{display:block}
+/* fuld skærm: kun billedet; et tryk viser en lille Afslut-knap i 3 s */
+body.fs{grid-template-rows:minmax(0,1fr)}
+body.fs header,body.fs .bar,body.fs .calmHint{display:none}
+#fsExit{display:none;position:absolute;top:var(--s3);right:var(--s3);z-index:3;background:rgb(0 0 0 / .6);border-color:var(--line-2);color:var(--ink)}
+body.fs #fsExit.show{display:inline-flex}
 
 /* ---------- sider: Klip, Mine spring, Opsætning ---------- */
 .wrap{max-width:1100px;margin:0 auto;padding:var(--s5) var(--s5) var(--s6)}
@@ -342,6 +347,8 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
   .bar>.grp:nth-of-type(5){flex:1 1 100%}
   .bar>.grp:nth-of-type(5)>button{flex:1 1 0;padding:0 var(--s2)}
   .mob{display:inline-flex}
+  .fsTxt{display:none}
+  .bar>.grp:nth-of-type(5)>#fsBtn{flex:0 0 var(--hit)}
   .bar .grp.more{display:none}
   .bar.open .grp.more{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%;padding-top:var(--s2);border-top:1px solid var(--line)}
   .bar.open .grp.more .meter{display:none}
@@ -403,6 +410,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
       <canvas id="screen"></canvas>
       <div class="drag" id="dragBox" hidden></div>
       <div class="calmHint" id="calmHint" aria-hidden="true">Tryk for knapper</div>
+      <button id="fsExit" class="ghost">Afslut fuld skærm</button>
       <div class="zonehelp" id="zoneHelp" hidden>
         <div class="grp seg" id="zoneKind" role="group" aria-label="Felttype"><button data-k="air" class="on">Luftfelt</button><button data-k="lane">Bane</button></div>
         <span id="zoneTxt">Træk et felt hen over luften, hvor gymnasterne er i luften på det redskab, der skal tælle. Op til 4 felter.</span>
@@ -448,6 +456,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
         <button id="pause">Pause</button>
         <button id="fwd5" aria-label="5 sekunder frem">5 s<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
         <button id="toDelay" class="ghost">Tilbage til forsinkelse</button>
+        <button id="fsBtn" class="ghost" aria-label="Fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="fsTxt">Fuld skærm</span></button>
         <button id="moreBtn" class="ghost mob" aria-expanded="false">Mere</button>
       </div>
       <div class="grow"></div>
@@ -546,6 +555,6 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
-<script src="app.js?v=20261127085408"></script>
+<script src="app.js?v=20261130171909"></script>
 </body>
 </html>

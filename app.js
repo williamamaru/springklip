@@ -179,6 +179,7 @@ function camGone(st) {
   springs.filter((s) => s.state === 'reading').forEach(finishSpring);
   $('camErr').textContent = 'Kameraet blev afbrudt. Tryk for at starte igen.';
   $('startBox').hidden = false;
+  fsOff();
   wake(); // knapperne frem nu, så første tryk rammer Start kamera
 }
 function watchStream(st) { st.getVideoTracks().forEach((t) => t.addEventListener('ended', () => camGone(st))); }
@@ -229,6 +230,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) keepAwake(); });
 cam.addEventListener('ended', () => {
   running = false; setRec(); toast('Videoen er slut');
+  fsOff();
   if (hold.on) holdStop();
   if (active) { const st = active.start; active = null; if (lastAbove - st >= 0.25) newSpring(st, lastAbove); }
   springs.filter((s) => s.state === 'reading').forEach(finishSpring);
@@ -573,6 +575,35 @@ function wake() {
 document.addEventListener('pointerdown', wake, true);
 wake();
 
+// ---------- Fuld skærm ----------
+// Skjuler alle knapper (og browserens bjælker, hvor det er muligt). Et tryk viser "Afslut fuld skærm" i 3 s.
+let fsT = null;
+const fsCur = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+function fsShowExit() {
+  $('fsExit').classList.add('show');
+  clearTimeout(fsT); fsT = setTimeout(() => $('fsExit').classList.remove('show'), 3000);
+}
+function fsOn() {
+  if (needCam() || view !== 'live' || zoneMode) return;
+  document.body.classList.add('fs');
+  $('bar').classList.remove('open'); $('moreBtn').setAttribute('aria-expanded', false);
+  const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch {} }
+  fsShowExit();
+}
+function fsOff() {
+  if (!document.body.classList.contains('fs')) return;
+  document.body.classList.remove('fs');
+  clearTimeout(fsT); $('fsExit').classList.remove('show');
+  if (fsCur()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; try { const p = ex.call(document); if (p && p.catch) p.catch(() => {}); } catch {} }
+  wake();
+}
+$('fsBtn').onclick = fsOn;
+$('fsExit').onclick = (e) => { e.stopPropagation(); fsOff(); };
+['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => { if (!fsCur()) fsOff(); }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fsOff(); });
+$('stage').addEventListener('pointerup', (e) => { if (document.body.classList.contains('fs') && e.target.id !== 'fsExit') fsShowExit(); });
+
 // ---------- Luftfelt og opstillinger ----------
 // Et luftfelt er et område af billedet over redskabet, hvor gymnasterne er i luften.
 // Bevægelse i et af den valgte opstillings felter = et spring. Andre baner i billedet tæller ikke.
@@ -887,7 +918,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261127085408'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261130171909'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
@@ -2721,7 +2752,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261127085408';
+const APP_VERSION = '20261130171909';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -2908,5 +2939,5 @@ async function thumb264(ch, upto) {
 }
 
 // til test
-window.__springklip = { draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+window.__springklip = { fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
