@@ -950,7 +950,10 @@ function nearCheck(t, g, diff) {
   const min = C * C * NEAR.cellMin, cells = new Uint8Array(GW * GH);
   for (let k = 0; k < cnt.length; k++) cells[k] = cnt[k] >= min ? 1 : 0;
   const b = nearBlob(cells, GW, GH);
-  const big = b && (b.x0 === 0 || b.x1 === GW - 1 || b.y1 === GH - 1) && b.y1 - b.y0 + 1 >= NEAR.rows && b.n >= NEAR.cells;
+  // bunden tæller kun, når der ikke er et spring i gang: en gymnast der lander tæt på kameraet rører også bunden,
+  // men en forbipasserende kommer ind fra siden (ellers blev store gymnaster tæt på kameraet taget for forbipasserende)
+  const edge = b && (b.x0 === 0 || b.x1 === GW - 1 || (!active && b.y1 === GH - 1));
+  const big = edge && b.y1 - b.y0 + 1 >= NEAR.rows && b.n >= NEAR.cells;
   // 2) stor del af billedet ændret i forhold til for et halvt sekund siden (også ensfarvet tøj, der dækker feltet)
   const lh = motHist[motHist.length - 1];
   if (lh && (t < lh.t || t - lh.t > 1)) motHist.length = 0; // kameraskift/pause: start forfra
@@ -1073,7 +1076,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261130223025'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261201010201'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -2565,7 +2568,7 @@ const clockOf = (ms) => new Date(ms).toLocaleTimeString('da-DK', { hour: '2-digi
 let selMode = false; const selIds = new Set(); // massevalg i Klip-listen
 async function renderClips() {
   assigning = false; asQ = null;
-  if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
+  if (asUrl) { const u = asUrl; asUrl = null; setTimeout(() => URL.revokeObjectURL(u), 1000); } // først når Tildel-videoen er væk (ellers konsolfejl)
   const w = $('clipsWrap');
   if (!trainerOk) return pinScreen(w, 'Klip', renderClips);
   w.innerHTML = w.innerHTML || '<p class="muted">Henter klip …</p>';
@@ -3192,9 +3195,13 @@ async function cloudUpload(c) {
     if (ins.error) return false;
     cur = await getClip(c.id);
     if (!cur) { await sb.storage.from('clips').remove([path]); await sb.from('clips').delete().eq('id', c.id); return false; }
-    if ((cur.g || 0) !== row.g) await sb.from('clips').update({ g: cur.g || 0 }).eq('id', c.id); // tildelt lige nu
+    let sent = row.g;
+    if ((cur.g || 0) !== sent) { sent = cur.g || 0; await sb.from('clips').update({ g: sent }).eq('id', c.id); } // tildelt lige nu
     // læs og skriv i samme transaktion, så en samtidig tildeling (setClipG) ikke bliver overskrevet
-    await tx('readwrite', async (s) => { const x = await reqP(s.get(c.id)); if (x) { x.cloud = true; x.path = path; s.put(x); } });
+    const fin = await tx('readwrite', async (s) => { const x = await reqP(s.get(c.id)); if (x) { x.cloud = true; x.path = path; s.put(x); } return x || null; });
+    // slettet eller navngivet igen, mens skyen svarede (langsomt net): setClipG/delAny så ikke klippet som "i skyen" endnu
+    if (!fin) { await sb.storage.from('clips').remove([path]); await sb.from('clips').delete().eq('id', c.id); return false; }
+    if ((fin.g || 0) !== sent) await sb.from('clips').update({ g: fin.g || 0 }).eq('id', c.id);
     return true;
   } catch (e) { console.warn('upload', e); return false; }
   finally { upNow.delete(c.id); }
@@ -3334,7 +3341,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261130223025';
+const APP_VERSION = '20261201010201';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
