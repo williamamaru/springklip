@@ -1076,7 +1076,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261201010201'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261207224655'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -1493,7 +1493,9 @@ function urlPut(id, url, exp) {
 }
 // Filer: fjern-klip hentes én gang som Blob → objectURL, så spoling sker lokalt. Loft ca. 60 MB, ældste ud først.
 const blobC = new Map(), blobPend = new Map(), BLOB_MAX = 60 * 1024 * 1024;
-function blobInUse(id) { return (cmp.a?.id === id || cmp.b?.id === id) || (!$('player').hidden && plClip?.id === id); }
+function blobInUse(id) { return (cmp.a?.id === id || cmp.b?.id === id) || (!$('player').hidden && plClip?.id === id) || (assigning && asQ?.q[asQ.i]?.id === id); }
+// glem et klip i begge caches (fx når filen ikke kan afspilles), så det hentes på ny
+function blobDrop(id) { const m = blobC.get(id); if (m) { URL.revokeObjectURL(m.obj); blobC.delete(id); } return kcTx('v', 'readwrite', (st) => st.delete(id)); }
 function blobEvict(keep) {
   let tot = 0; blobC.forEach((e) => (tot += e.size));
   for (const [id, e] of blobC) {
@@ -1551,8 +1553,11 @@ async function remoteBlobUrl(c) {
       try {
         let blob = null;
         const k = await kcGet(c.id);
-        if (k && k.blob && k.blob.size >= 1000) { blob = k.blob; kcTx('v', 'readwrite', (st) => st.put({ ...k, used: Date.now() })); }
-        else {
+        if (k && k.blob && k.blob.size >= 1000) {
+          try { blob = new Blob([await k.blob.arrayBuffer()], { type: k.blob.type || 'video/mp4' }); kcTx('v', 'readwrite', (st) => st.put({ ...k, used: Date.now() })); }
+          catch { blob = null; await kcTx('v', 'readwrite', (st) => st.delete(c.id)); }
+        }
+        if (!blob) {
           const url = c.url || (await getAny(c.id))?.url;
           if (!url) throw 0;
           const r = await fetch(url);
@@ -2783,7 +2788,12 @@ function asSkeleton() {
     </div></div>`;
   const v = $('asV');
   ['loadeddata', 'playing'].forEach((e) => v.addEventListener(e, () => { $('asLoad').hidden = true; }));
-  v.addEventListener('error', () => { if (v.getAttribute('src')) { $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false; } });
+  v.addEventListener('error', () => {
+    if (!v.getAttribute('src')) return;
+    const c = asQ?.q[asQ.i];
+    if (c && v.dataset.retry !== c.id) { v.dataset.retry = c.id; asRetry(c); return; }
+    $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false;
+  });
   $('asDone').onclick = () => { renderClips(); };
   $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
   $('asPrev').onclick = () => { const j = asPrevAny(asQ.i); if (j >= 0) asShow(j); };
@@ -2808,6 +2818,22 @@ function asSpeedUpd() {
   const v = $('asV'); if (!v) return;
   v.defaultPlaybackRate = asRate; v.playbackRate = asRate;
   $('asSpeed').querySelectorAll('[data-r]').forEach((b) => { const on = +b.dataset.r === asRate; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+// afspilningsfejl i Tildel: smid cachen for klippet væk og hent det igen (én gang)
+async function asRetry(c) {
+  const tok = asTok, v = $('asV'), ld = $('asLoad');
+  ld.textContent = 'Henter klip igen …'; ld.hidden = false;
+  try {
+    await blobDrop(c.id);
+    const full = await getAny(c.id);
+    if (tok !== asTok) return;
+    let u = null;
+    if (full?.blob) { if (asUrl) URL.revokeObjectURL(asUrl); u = asUrl = URL.createObjectURL(new Blob([await full.blob.arrayBuffer()], { type: full.blob.type || 'video/mp4' })); }
+    else if (full?.url) u = await remoteBlobUrl(full);
+    if (tok !== asTok) return;
+    if (!u) throw 0;
+    v.src = u; asSpeedUpd(); v.play().catch(() => {});
+  } catch { if (tok === asTok) { ld.textContent = 'Klippet kan ikke afspilles'; ld.hidden = false; } }
 }
 async function asShow(i) {
   const Q = asQ, w = $('clipsWrap');
@@ -2853,7 +2879,7 @@ async function asShow(i) {
   // video: lokalt klip direkte, skyklip via remoteBlobUrl (hentes én gang; aldrig direkte fra linket)
   const v = $('asV'), img = $('asImg'), ld = $('asLoad');
   ld.textContent = 'Henter klip …'; ld.hidden = false;
-  v.poster = safeThumb(c.thumb); img.hidden = true; v.hidden = false;
+  v.poster = safeThumb(c.thumb); img.hidden = true; v.hidden = false; delete v.dataset.retry;
   v.removeAttribute('src'); v.load();
   if (asUrl) { URL.revokeObjectURL(asUrl); asUrl = null; }
   const full = await getAny(c.id).catch(() => null);
@@ -3341,7 +3367,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261201010201';
+const APP_VERSION = '20261207224655';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
