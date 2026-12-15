@@ -416,6 +416,8 @@ let sel = 0, zoneEdit = null, zoneMode = false;
 // pn = hvornår pausen begyndte: tallet i billedet står stille sammen med billedet
 const pvNew = () => ({ home: true, a: 0, w: 0, rate: 1, paused: false, held: false });
 const pv = [0, 1, 2, 3].map(pvNew);
+const drags = new Map(), lastTap = [null, null, null, null]; // fingre på billederne lige nu, og sidste tryk pr. billede
+const DBL_MS = 350;
 let big = -1; // stort billede: nummeret på det billede, der fylder hele scenen (-1 = alle)
 const vs = [0, 1, 2, 3].map(() => ({ cur: null, idx: -1 }));
 // Billeder afkodes et par billeder før de skal vises, så der altid ligger et klar. Afkodede billeder deles mellem visningerne.
@@ -499,6 +501,7 @@ function viewT(i) {
 function settle(i) {
   const p = pv[i];
   if (p.home || p.paused || p.held || viewT(i) >= edge()) return;
+  if (lastTap[i] && performance.now() - lastTap[i].t < DBL_MS) return; // måske et dobbelttryk: en gammel pause må ikke miste sit billede endnu
   p.slowEnd = p.rate !== 1 || (p.slowEnd && p.atEdge); p.atEdge = true;
   p.a = edge() + 0.05; p.w = now(); p.rate = 1;
 }
@@ -652,7 +655,7 @@ const pvE = [0, 1, 2, 3].map((i) => {
       try { b.setPointerCapture(e.pointerId); } catch {}
       stop(); go();
       let wait = 0;
-      t0 = setTimeout(() => { iv = setInterval(() => { if (Math.abs((shownT(i) ?? 0) - pv[i].a) > 0.002 && ++wait < 5) return; wait = 0; go(); }, 110); }, 400);
+      t0 = setTimeout(() => { iv = setInterval(() => { if (view !== 'live' || document.hidden) { stop(); return; } if (Math.abs((shownT(i) ?? 0) - pv[i].a) > 0.002 && ++wait < 5) return; wait = 0; go(); }, 110); }, 400);
     });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => b.addEventListener(ev, stop));
     b.onclick = (e) => { if (!e.detail) go(); }; // tastatur og skærmlæser
@@ -778,8 +781,6 @@ $('camSwitch').onclick = async () => {
 // Trækkes der vandret, følger billedet fingeren (venstre = tilbage, højre = frem mod live) og fortsætter derfra ved slip.
 // Dobbelttryk = stort billede og tilbage igen; det første tryk fortrydes, så pausen er uændret.
 // Hver finger har sit eget træk, så to personer kan bruge hver sit billede samtidig.
-const drags = new Map(), lastTap = [null, null, null, null];
-const DBL_MS = 350;
 function paneAt(e) {
   const r = screen.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   const d = (p) => Math.max(p.x - x, 0, x - p.x - p.w) + Math.max(p.y - y, 0, y - p.y - p.h); // rammes stregen mellem to billeder, tages det nærmeste
@@ -3758,6 +3759,7 @@ function h264Fail(msg) {
   H.enc = null;
   for (let i = 0; i < 4; i++) hpDrop(i);
   ring = []; lockFrom = null;
+  for (let i = 0; i < 4; i++) if (pv[i].paused) pv[i] = pvNew(); // pausens billede findes ikke længere
   toast('Den nye motor virker ikke på denne enhed. Skifter til standardmotoren.');
 }
 
@@ -3831,7 +3833,7 @@ function h264Frame(i, t) {
     else { if (p.cur) p.cur.close(); p.cur = fr; p.lo = fr.timestamp; if (fr.timestamp >= p.seekTs - 2000) p.seekTs = -1; }
   }
   // nogle videochips holder billeder tilbage, til de har fået flere: står vi stille uden at nå målet, så fød lidt længere frem
-  if ((!p.cur || p.cur.timestamp !== tUs) && !p.q.length && !p.dec.decodeQueueSize && p.next > tgt + lead) { if ((p.stall = (p.stall || 0) + 1) > 8) { p.stall = 0; p.lead = Math.min(14, lead + 2); } } else p.stall = 0;
+  if ((!p.cur || p.cur.timestamp !== tUs) && !p.q.length && !p.dec.decodeQueueSize && p.next > tgt + lead) { if ((p.stall = (p.stall || 0) + 1) > 8) { p.stall = 0; p.lead = Math.min(10, lead + 2); } } else p.stall = 0;
   return p.cur;
 }
 
