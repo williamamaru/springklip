@@ -33,7 +33,7 @@ function confirm2(b, txt, cls) {
 
 // ---------- Opsætning ----------
 const KEY = 'springklip.v1';
-const DEF = { delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
+const DEF = { fps: 30, delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
 let S;
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); S = Object.assign({}, DEF, o && typeof o === 'object' && !Array.isArray(o) ? o : {}); } catch { S = { ...DEF }; }
 // ødelagte/gamle data i localStorage må ikke give en hvid side: ret alt til gyldige værdier
@@ -51,6 +51,7 @@ function sanitizeS() {
   if (S.facing !== 'user') S.facing = 'environment';
   if (typeof S.trainerHash !== 'string') S.trainerHash = '';
   S.fill = S.fill === true;
+  S.fps = S.fps === 60 ? 60 : 30; // gemte indstillinger fra før valget fandtes mangler feltet: 30
   if (!(fin(S.trainerHashAt) && S.trainerHashAt >= 0)) S.trainerHashAt = 0;
   S.roster = Array.isArray(S.roster) ? S.roster.filter((g) => g && typeof g === 'object' && isFinite(+g.n) && +g.n > 0).map((g) => ({ ...g, n: Math.round(+g.n), name: typeof g.name === 'string' ? g.name : '', code: typeof g.code === 'string' ? g.code : '' })) : [];
   if (S.checkin && (typeof S.checkin !== 'object' || !S.checkin.map || typeof S.checkin.map !== 'object')) S.checkin = null;
@@ -162,8 +163,10 @@ const motX = motC.getContext('2d', { willReadFrequently: true });
 const tagC = document.createElement('canvas');
 const tagX = tagC.getContext('2d', { willReadFrequently: true });
 let ring = []; // {t, blob}
-let pending = 0, running = false, lastCap = 0, stream = null, wakeLock = null;
-const bufferSec = () => Math.max(Math.max(...S.delays.slice(0, S.views)) + 25, 70);
+let pending = 0, running = false, lastCap = 0, lastMot = 0, stream = null, wakeLock = null;
+// Hvor langt tilbage der gemmes. H.264 fylder så lidt, at der er plads til H_KEEP sekunder ud over den største forsinkelse:
+// gymnasterne kan stå på pause (eller køre ¼x) længe, og intet nulstiller af sig selv. JPEG fylder meget mere og beholder sin korte buffer.
+const bufferSec = () => { const m = Math.max(...S.delays.slice(0, S.views)); return ENG === 'h264' ? m + H_KEEP : Math.max(m + 25, 70); };
 
 let camStarting = false, camLost = false;
 async function startCamera(file) {
@@ -199,10 +202,7 @@ async function startCamera0(file) {
       cam.loop = false;
     } else {
       if (stream) stream.getTracks().forEach((t) => t.stop());
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: S.facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-      });
+      stream = await camGet(S.facing);
       watchStream(stream);
       // det valgte kamera (S.facing) er startet: blev frontkameraet fra indtjekningen afbrudt (camGone), må ci.front
       // ikke blive hængende, ellers kommer der aldrig billeder, spring eller klip igen
@@ -219,14 +219,19 @@ async function startCamera0(file) {
   const eng0 = ENG;
   ENG = 'jpeg';
   if (S.engine === 'h264') {
-    if (await h264Probe()) ENG = 'h264';
+    if (want60() && await h264Probe(60)) ENG = 'h264';
+    else if (await h264Probe(30)) {
+      ENG = 'h264';
+      if (want60()) { FQ.fell = true; FQ.why = 'videochippen kan ikke komprimere 60'; toast('60 billeder i sekundet er ikke muligt på denne enhed. Kører med 30.'); }
+    }
     else toast('Den nye motor understøttes ikke på denne enhed. Bruger standardmotoren.');
   }
   // genstart efter et afbrudt kamera: behold bufferen (og de spring, der venter på klip), start bare genkendelsen roligt
   if (camLost && !file && ENG === eng0) { prevMot = null; active = null; motAbove = 0; lastCap = -1e9; lastTag = -1e9; tagBusy = false; tagReq = null; }
-  else { ring = []; prevMot = null; resetSpringState(); }
+  else { ring = []; H.kt = -1e9; prevMot = null; resetSpringState(); }
   camLost = false;
   running = true;
+  FQ.bad = 0;
   $('startBox').hidden = true;
   resetLags();
   setRec();
@@ -240,6 +245,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   encLast = performance.now(); // svar, der kom mens siden var skjult, er ikke en hængt baggrundstråd
+  fpsCalm(); // og en pause i billederne er ikke en langsom enhed
   if (running) {
     keepAwake();
     // iPad/iPhone sætter videoen på pause, når siden skjules: uden play() kommer der ingen billeder, klip eller forsinket visning
@@ -254,16 +260,92 @@ cam.addEventListener('ended', () => {
   springs.filter((s) => s.state === 'reading').forEach(finishSpring);
 });
 
+// ---------- Billeder i sekundet: 30 eller 60 ----------
+// 60 vælges i Opsætning og kræver H.264-motoren. Springgenkendelse og skiltlæsning er indstillet til ca. 30 billeder/sek.
+// og kører altid i den takt (GAP30), også når der gemmes 60.
+// Kan enheden ikke følge med, skiftes der ned til 30 én gang (FQ.fell), og der prøves først 60 igen, når siden genindlæses.
+// bad = dårlige målinger i træk, low = kameraet er sat ned i opløsning for at nå 60, tried = det er forsøgt
+const FQ = { fell: false, why: '', low: false, tried: false, bad: 0, calm: 0, t0: 0, cbs: 0, raf: 0, dq: 0, enc: 0, out: 0, drop0: 0, p0: null, p1: null, cam: 0, cb: 0, scr: 0, win: 0 };
+const want60 = () => S.fps === 60 && S.engine === 'h264' && !FQ.fell && h264Possible();
+const capFps = () => (ENG === 'h264' && want60() ? 60 : 30);
+// Mindste afstand mellem to billeder. Grænsen ligger et godt stykke under billedafstanden: ligger den tæt på (1/31),
+// taber små udsving i kameraets tidsstempler hvert andet billede. Et 60-kamera giver stadig præcis hvert andet billede ved 30.
+const GAP30 = 0.8 / 30, GAP60 = 0.6 / 60;
+const fpsCalm = (ms = 5000) => { FQ.bad = 0; FQ.calm = performance.now() + ms; };
+// Kameraets ønsker er altid "ideal", aldrig "exact": kan det ikke lade sig gøre, får vi det nærmeste i stedet for en fejl.
+const camWish = (fps, low) => ({ width: { ideal: low ? 1440 : 1920 }, height: { ideal: low ? 810 : 1080 }, frameRate: { ideal: fps } });
+const camRate = (st) => { try { return Math.round(st.getVideoTracks()[0].getSettings().frameRate) || 0; } catch { return 0; } };
+async function camApply(st, fps, low) {
+  const tr = st && st.getVideoTracks()[0];
+  if (!tr || !tr.applyConstraints) return false;
+  let to;
+  try { await Promise.race([tr.applyConstraints(camWish(fps, low)), new Promise((_, rej) => { to = setTimeout(() => rej(new Error('kameraet svarer ikke')), 3000); })]); return true; }
+  catch (e) { console.warn('kameraindstilling', e); return false; }
+  finally { clearTimeout(to); }
+}
+// Safari kan nøjes med 30 ved 1920×1080, selv om kameraet kan 60 i en lidt lavere opløsning: prøv 1440×810 én gang.
+// Det forsinkede billede er højst 1280 bredt og bliver ikke dårligere, men skilte skal være ca. 1/4 tættere på for at kunne læses.
+// Lykkes det ikke, sættes 1920×1080 ved 30 tilbage.
+async function camLow(st) {
+  FQ.tried = true;
+  if (await camApply(st, 60, true) && camRate(st) >= 50) { FQ.low = true; return; }
+  FQ.low = false;
+  await camApply(st, 30, false);
+}
+async function camGet(facing, exact, fps = want60() ? 60 : 30) {
+  const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: exact ? { exact: facing } : facing, ...camWish(fps, false) } });
+  if (fps === 60) { FQ.low = FQ.tried = false; const r = camRate(st); if (r && r < 50) await camLow(st); }
+  return st;
+}
+function fpsFall(why) {
+  FQ.fell = true; FQ.why = why; FQ.bad = 0;
+  h264Rate();
+  toast(`Skifter til 30 billeder i sekundet: ${why}.`);
+  // blev opløsningen sat ned for at nå 60, gives den tilbage, så skilte igen kan læses på fuld afstand (ikke midt i en holdomgang)
+  if (FQ.low && !hold.on && !ci.front) { const st = stream; FQ.low = false; camSwap(async () => { await camApply(st, 30, false); prevMot = null; }); }
+}
+// Måler hvert 2. sekund. Der skiftes først ned efter 4 dårlige målinger i træk (ca. 8 s), og der måles ikke, mens siden er skjult,
+// under kameraskift/indtjekning eller i de første sekunder efter en start: dér er huller normale.
+function fpsWatch() {
+  const tn = performance.now(), dt = (tn - FQ.t0) / 1000 || 1;
+  const { p0, p1 } = FQ, hasP = p0 && p1 && p1.n > p0.n && p1.t > p0.t;
+  FQ.cb = FQ.cbs / dt; FQ.scr = FQ.raf / dt;
+  FQ.cam = !running ? 0 : hasP ? (p1.n - p0.n) / (p1.t - p0.t) : FQ.cb;
+  const out = FQ.out / dt, drop = H.dropped - FQ.drop0, enc = FQ.enc, slow = FQ.raf && FQ.dq / FQ.raf > 0.8;
+  FQ.t0 = tn; FQ.cbs = FQ.raf = FQ.dq = FQ.enc = FQ.out = 0; FQ.drop0 = H.dropped; FQ.p0 = p1; FQ.win++;
+  if (capFps() !== 60 || !running || !cam.srcObject || document.hidden || camSwitching || ci.open || ci.front || cam.paused || tn < FQ.calm) { FQ.bad = 0; return; }
+  const n = (v) => Math.round(v);
+  const why = FQ.cam < 48 ? `kameraet giver kun ${n(FQ.cam)}`
+    : FQ.scr < 45 ? `skærmen opdaterer kun ${n(FQ.scr)} gange i sekundet (strømbesparelse eller varm enhed?)`
+    : FQ.cb < 45 ? `siden når kun ${n(FQ.cb)}`
+    : drop > 0.1 * (drop + enc) || out < 45 ? 'videochippen kan ikke følge med'
+    : slow ? 'afspilningen kan ikke følge med' : '';
+  if (!why) { FQ.bad = 0; return; }
+  if (++FQ.bad < 4) return;
+  // kameraet melder 60, men leverer mindre: prøv den lavere opløsning, før 60 opgives
+  if (FQ.cam < 48 && !FQ.tried && !hold.on) { const st = stream; fpsCalm(); camSwap(async () => { await camLow(st); prevMot = null; fpsCalm(); }); return; }
+  fpsFall(why);
+}
+setInterval(fpsWatch, 2000);
+function fpsTick() {
+  requestAnimationFrame(fpsTick);
+  FQ.raf++;
+  if (HP.some((p) => p.dec && p.dec.state === 'configured' && p.dec.decodeQueueSize >= 8)) FQ.dq++;
+}
+requestAnimationFrame(fpsTick);
+
 let capToken = 0;
 function capLoop() {
   if (!running) return;
+  fpsCalm(6000); FQ.p0 = FQ.p1 = null; // nyt kamera: tæl forfra
   const my = ++capToken;
   const step = (_n, meta) => {
     if (!running || my !== capToken) return;
     // kameraets eget tidsstempel giver jævne afstande mellem billederne (glattere afspilning)
     const mt = meta && (meta.captureTime || meta.expectedDisplayTime);
     const t = mt ? mt / 1000 : now();
-    if ((t - lastCap >= 1 / 31 || t < lastCap - 1) && cam.readyState >= 2) { // tid der går baglæns = nyt ur
+    if (_n !== undefined) { FQ.cbs++; if (meta && meta.presentedFrames) { FQ.p1 = { n: meta.presentedFrames, t }; if (!FQ.p0) FQ.p0 = FQ.p1; } }
+    if ((t - lastCap >= (capFps() === 60 ? GAP60 : GAP30) || t < lastCap - 1) && cam.readyState >= 2) { // tid der går baglæns = nyt ur
       lastCap = t;
       onFrame(t);
     }
@@ -291,6 +373,12 @@ function addFrame(t, blob, extra) {
   const cut = now() - bufferSec();
   let i = 0;
   while (i < ring.length && ring[i].t < cut && !(lockFrom !== null && ring[i].t >= lockFrom)) i++;
+  if (f.data && f.key) { // loft på hukommelsen (én gang i sekundet), hvis videochippen bruger flere byte end bestilt
+    let b = 0;
+    for (let k = i; k < ring.length; k++) b += ring[k].data ? ring[k].data.byteLength : 0;
+    while (b > H_MAXB && i < ring.length - 1 && !(lockFrom !== null && ring[i].t >= lockFrom)) { b -= ring[i].data ? ring[i].data.byteLength : 0; i++; }
+    H.bytes = b;
+  }
   if (f.data) while (i > 0 && i < ring.length && !ring[i].key) i--; // H.264: bufferen skal altid starte med et nøglebillede
   if (i) { for (const old of ring.splice(0, i)) dropDecoded(old); }
 }
@@ -312,8 +400,8 @@ function onFrame(t) {
     pending++;
     capC.toBlob((b) => { pending--; if (b) addFrame(t, b); }, 'image/jpeg', 0.75);
   }
-  motion(t);
-  maybeReadTags(t);
+  // genkendelsen er indstillet til ca. 30 billeder/sek.: ved 60 får den hvert andet billede, så spring findes som hidtil
+  if (t - lastMot >= GAP30 || t < lastMot - 1) { lastMot = t; motion(t); maybeReadTags(t); }
 }
 
 // ---------- Forsinket visning (1, 2 eller 4 billeder, hver med sin forsinkelse) ----------
@@ -331,10 +419,24 @@ setInterval(() => {
   const r = ring.filter((f) => f.t > now() - 2);
   perf.fpsCap = r.length / 2;
   const el = document.getElementById('perfTxt');
-  if (el) el.textContent = perfText();
+  if (el) el.textContent = running ? perfText() : 'Start kameraet under Live for at se tallene.';
+  fpsShow();
 }, 2000);
+// Kort svar ved siden af valget 30/60: virker det?
+function fpsText() {
+  if (S.fps === 60 && S.engine !== 'h264') return ['', '60 kræver den nye motor. Der køres med 30.'];
+  if (FQ.fell) return ['warn', `60 virkede ikke her: ${FQ.why}. Der køres med 30.`];
+  if (!running) return ['', 'Start kameraet under Live, vent 10 sekunder, og kig her igen.'];
+  if (ENG !== 'h264' && S.fps === 60) return ['warn', 'Den nye motor virker ikke på denne enhed. Der køres med 30.'];
+  if (!FQ.cam) return ['', 'Måler …'];
+  const c = Math.round(FQ.cam), g = Math.round(perf.fpsCap), sz = `${cam.videoWidth}×${cam.videoHeight}`;
+  const a = `Kameraet giver ${c} billeder/sek. (${sz}). Der gemmes ${g}.`;
+  if (capFps() !== 60) return ['', a];
+  return c >= 55 && g >= 52 ? ['ok', `60 virker. ${a}${FQ.low ? ' Opløsningen er sat ned for at nå 60, så skilte skal være ca. 1/4 tættere på.' : ''}`] : ['warn', `Ikke helt 60. ${a}`];
+}
+function fpsShow() { const el = document.getElementById('fpsTxt'); if (el) { const [k, txt] = fpsText(); el.textContent = txt; el.dataset.k = k; } }
 function perfText() {
-  return `Motor: ${ENG === 'h264' ? 'ny (H.264)' : 'standard (JPEG)'} · gemmer ${perf.fpsCap.toFixed(0)} billeder/sek. · viste ${perf.fpsShown.toFixed(0)} billeder/sek. under Live · komprimering: ${ENG === 'h264' ? 'videochippen' : encW ? 'i baggrunden' : 'på hovedtråden (langsommere)'} · tidsstempler: ${cam.requestVideoFrameCallback ? 'fra kameraet' : 'fra skærmen'} · billedstørrelse ${CAP_W}×${CAP_H}`;
+  return `Motor: ${ENG === 'h264' ? 'ny (H.264)' : 'standard (JPEG)'} · kameraet giver ${FQ.cam.toFixed(0)} billeder/sek. (indstillet til ${camRate(stream) || '?'}, ${cam.videoWidth}×${cam.videoHeight}) · skærm ${FQ.scr.toFixed(0)}/sek. · gemmer ${perf.fpsCap.toFixed(0)} billeder/sek. · viste ${perf.fpsShown.toFixed(0)} billeder/sek. under Live · komprimering: ${ENG === 'h264' ? 'videochippen' : encW ? 'i baggrunden' : 'på hovedtråden (langsommere)'} · tidsstempler: ${cam.requestVideoFrameCallback ? 'fra kameraet' : 'fra skærmen'} · gemt billede ${CAP_W}×${CAP_H} · buffer ${ring.length ? Math.round(now() - ring[0].t) : 0} af ${bufferSec()} s${ENG === 'h264' ? `, ${Math.round((H.bytes || 0) / 1e6)} MB · oversprunget ${H.dropped}` : ''}`;
 }
 function ensureDecoded(f) {
   if (!f || f.bmp || f.dec) return;
@@ -513,7 +615,6 @@ $('flipBtn').onclick = () => { S.flip = !S.flip; save(); $('flipBtn').classList.
 $('flipBtn').classList.toggle('on', S.flip);
 $('fillBtn').onclick = () => { S.fill = !S.fill; save(); $('fillBtn').setAttribute('aria-pressed', S.fill); };
 $('fillBtn').setAttribute('aria-pressed', S.fill);
-const camGet = (facing, exact) => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: exact ? { exact: facing } : facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
 async function camUse(ns) {
   stream.getTracks().forEach((t) => t.stop());
   stream = ns; watchStream(ns); cam.srcObject = ns; await cam.play(); prevMot = null;
@@ -1277,7 +1378,7 @@ async function ciToFront() {
   if (!ci.open || ci.front || !running || !stream || S.facing === 'user') return;
   if (hold.on) { ci.note = 'Holdomgang optager, så kameraet skiftes ikke. Stop holdomgang for at bruge frontkameraet.'; ciRender(); return; }
   let ns;
-  try { ns = await camGet('user', true); } catch { toast('Frontkameraet kunne ikke startes. Bruger det nuværende kamera.'); return; }
+  try { ns = await camGet('user', true, 30); } catch { toast('Frontkameraet kunne ikke startes. Bruger det nuværende kamera.'); return; }
   if (!ci.open || hold.on) { ns.getTracks().forEach((t) => t.stop()); return; } // lukket imens
   // et spring, der stadig læser nummer, afgøres nu, så frontkameraet ikke stemmer med
   springs.filter((x) => x.state === 'reading').forEach(finishSpring);
@@ -2009,8 +2110,8 @@ function holdStream() {
   if (!st) return null;
   // Er billedet allerede højst ca. 720p, optages kameraet direkte (billigst). Ellers skaleres via et lærred.
   const vw = cam.videoWidth, vh = cam.videoHeight;
-  if (!vw || !vh || (Math.max(vw, vh) <= HOLD_LONG && Math.min(vw, vh) <= HOLD_SHORT)) return st;
-  const k = Math.min(HOLD_LONG / Math.max(vw, vh), HOLD_SHORT / Math.min(vw, vh));
+  if (!vw || !vh || (capFps() !== 60 && Math.max(vw, vh) <= HOLD_LONG && Math.min(vw, vh) <= HOLD_SHORT)) return st; // ved 60 altid via lærredet, der holder 30
+  const k = Math.min(1, HOLD_LONG / Math.max(vw, vh), HOLD_SHORT / Math.min(vw, vh));
   const cv = document.createElement('canvas');
   cv.width = Math.round((vw * k) / 2) * 2; cv.height = Math.round((vh * k) / 2) * 2;
   let x, out;
@@ -2019,7 +2120,7 @@ function holdStream() {
   const draw = () => { try { x.drawImage(cam, 0, 0, cv.width, cv.height); } catch {} };
   draw();
   hold.cv = cv;
-  if (cam.requestVideoFrameCallback) { const loop = () => { if (hold.cv !== cv) return; draw(); hold.vfc = cam.requestVideoFrameCallback(loop); }; hold.vfc = cam.requestVideoFrameCallback(loop); }
+  if (cam.requestVideoFrameCallback) { let l = -1e9; const loop = (t) => { if (hold.cv !== cv) return; if (t - l >= GAP30 * 1000) { l = t; draw(); } hold.vfc = cam.requestVideoFrameCallback(loop); }; hold.vfc = cam.requestVideoFrameCallback(loop); }
   else hold.iv = setInterval(draw, 33);
   return out;
 }
@@ -3024,11 +3125,16 @@ function renderSetup() {
       <div id="pinChg"><button id="newPin">Skift trænerkode</button></div></div>
     <div class="sec"><details id="adv"${advOpen ? ' open' : ''}><summary>Avanceret: ydelse og motor</summary>
       <p class="muted" id="perfTxt">${running ? perfText() : 'Start kameraet under Live for at se tallene.'}</p>
-      <p class="muted help">Ved 30 billeder/sek. kører det helt glat. Står der "på hovedtråden", mangler browseren en funktion, og det kan hakke mere.</p>
+      <p class="muted help">Står der "på hovedtråden", mangler browseren en funktion, og det kan hakke mere.</p>
       <label>Motor</label>
       <div class="seg" id="engSeg" role="group" aria-label="Motor"><button data-e="jpeg">Standard</button><button data-e="h264">Ny (H.264, prøve)</button></div>
       <p class="muted help">Den nye motor lader iPad'ens videochip komprimere og afspille billederne. Det burde hakke mindre og bruge mindre hukommelse. Siden genindlæses, når du skifter, og kameraet skal startes igen.</p>
       <div class="row" id="engAsk" hidden><span id="engAskTxt"></span><button class="acc" id="engYes">Skift og genindlæs</button><button id="engNo">Annullér</button></div>
+      <label>Billeder i sekundet</label>
+      <div class="seg" id="fpsSeg" role="group" aria-label="Billeder i sekundet"><button data-f="30">30</button><button data-f="60">60 (prøve)</button></div>
+      <p class="fpsTxt" id="fpsTxt" role="status"></p>
+      <p class="muted help">60 gør slowmotion mere flydende, men bruger mere strøm, og hvert klip fylder ca. 1/3 mere. Kræver den nye motor. Kan enheden ikke følge med, skifter den selv til 30.</p>
+      <div class="row" id="fpsAsk" hidden><span id="fpsAskTxt"></span><button class="acc" id="fpsYes">Skift og genindlæs</button><button id="fpsNo">Annullér</button></div>
     </details></div>
     <p class="muted" style="margin-top:var(--s5);font-size:12px">Version ${esc(APP_VERSION)}</p>`;
   $('setLock').onclick = () => lockTrainer(true);
@@ -3063,13 +3169,33 @@ function renderSetup() {
     const b = e.target.closest('button'); if (!b || b.dataset.e === (S.engine || 'jpeg')) return;
     engWant = b.dataset.e;
     $('engAskTxt').textContent = `Skift til ${engWant === 'h264' ? 'den nye motor' : 'standardmotoren'}? Siden genindlæses${running ? ', og kameraet skal startes igen' : ''}.`;
-    $('engAsk').hidden = false;
+    $('fpsAsk').hidden = true; $('engAsk').hidden = false;
   };
   $('engNo').onclick = () => { engWant = null; $('engAsk').hidden = true; };
   $('engYes').onclick = () => {
     if (!engWant) return;
-    S.engine = engWant; save();
+    S.engine = engWant; if (engWant !== 'h264') S.fps = 30; save(); // 60 findes kun med den nye motor
     toast(S.engine === 'h264' ? 'Skifter til den nye motor …' : 'Skifter til standardmotoren …');
+    setTimeout(() => location.reload(), 600);
+  };
+  const fpsOn = S.engine === 'h264' ? S.fps : 30;
+  for (const b of $('fpsSeg').children) { b.classList.toggle('on', +b.dataset.f === fpsOn); b.setAttribute('aria-pressed', +b.dataset.f === fpsOn); }
+  fpsShow();
+  let fpsWant = 0;
+  $('fpsSeg').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const f = +b.dataset.f, again = f === 60 && fpsOn === 60 && FQ.fell;
+    if (f === fpsOn && !again) { $('fpsAsk').hidden = true; return; }
+    if (f === 60 && !h264Possible()) { toast('60 kræver den nye motor, og den virker ikke i denne browser.'); return; }
+    fpsWant = f;
+    $('fpsAskTxt').textContent = `${again ? 'Prøv 60 igen?' : f === 60 && S.engine !== 'h264' ? '60 kræver den nye motor (H.264). Skift til den nye motor og 60?' : `Skift til ${f} billeder i sekundet?`} Siden genindlæses${running ? ', og kameraet skal startes igen' : ''}.`;
+    $('engAsk').hidden = true; $('fpsAsk').hidden = false;
+  };
+  $('fpsNo').onclick = () => { fpsWant = 0; $('fpsAsk').hidden = true; };
+  $('fpsYes').onclick = () => {
+    if (!fpsWant) return;
+    S.fps = fpsWant; if (fpsWant === 60) S.engine = 'h264';
+    save(); toast(`Skifter til ${fpsWant} billeder i sekundet …`);
     setTimeout(() => location.reload(), 600);
   };
   $('sens').oninput = (e) => { S.sens = +e.target.value; $('sensV').textContent = dk1(S.sens); e.target.setAttribute('aria-valuetext', dk1(S.sens) + ' procent'); save(); };
@@ -3343,7 +3469,7 @@ addEventListener('storage', (e) => {
   if (e.key !== KEY || !e.newValue) return;
   let o; try { o = JSON.parse(e.newValue); } catch { return; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return;
-  const own = new Set(['facing', 'engine']); // hører til den enkelte fane/enhed
+  const own = new Set(['facing', 'engine', 'fps']); // hører til den enkelte fane/enhed
   const ch = [];
   for (const k of Object.keys(o)) {
     if (own.has(k) || JSON.stringify(o[k]) === JSON.stringify(S[k])) continue;
@@ -3389,16 +3515,22 @@ checkVersion(); setInterval(checkVersion, 5 * 60 * 1000);
 // Komprimering og afkodning klares af enhedens videochip (WebCodecs), så hovedtråden har mindre at lave,
 // og bufferen fylder ca. 1/4. Klip laves direkte af de gemte videostykker uden at blive optaget igen.
 let ENG = 'jpeg'; // den motor, der kører lige nu
-const H = { codec: '', enc: null, cfg: null, w: 0, h: 0, n: 0, seq: 0, dropped: 0 };
-const H_BITRATE = 3_500_000, H_GOP = 30; // nøglebillede hvert sekund, så spoling og klip kan starte tæt på det ønskede sted
+const H = { codec: '', enc: null, cfg: null, w: 0, h: 0, kt: -1e9, seq: 0, dropped: 0, bytes: 0 };
+// 60 får 4,5 Mbit/s mod 3,5 ved 30: nabobillederne ligner hinanden mere, så det dobbelte er ikke nødvendigt, og et klip vokser kun ca. 30 %.
+const H_BITRATE = { 30: 3_500_000, 60: 4_500_000 };
+const H_KEY = 0.985; // nøglebillede hvert sekund målt i tid (ikke antal), så spoling og klip kan starte tæt på det ønskede sted ved både 30 og 60
+const H_KEEP = 120; // sekunder i bufferen ud over den største forsinkelse: ved 39 s bliver det 159 s = ca. 70 MB (30) eller 90 MB (60)
+const H_MAXB = 200e6; // loft i byte
+const h264Cfg = (codec, w, h, fps) => ({ codec, width: w, height: h, bitrate: H_BITRATE[fps], framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } });
 const HP = [0, 1, 2, 3].map(() => ({ dec: null, next: -1, cfg: null, q: [], cur: null, seekTs: -1 }));
 
 function h264Possible() { return 'VideoEncoder' in window && 'VideoDecoder' in window && 'VideoFrame' in window && 'EncodedVideoChunk' in window; }
-async function h264Probe() {
+async function h264Probe(fps) {
   if (!h264Possible()) return false;
   for (const codec of ['avc1.4d0028', 'avc1.42e028', 'avc1.640028', 'avc1.42001f']) {
+    if (fps === 60 && codec.endsWith('1f')) continue; // niveau 3.1 rækker kun til 720p ved 30
     try {
-      const e = await VideoEncoder.isConfigSupported({ codec, width: 1280, height: 720, bitrate: H_BITRATE, framerate: 30, latencyMode: 'realtime', avc: { format: 'avc' } });
+      const e = await VideoEncoder.isConfigSupported(h264Cfg(codec, 1280, 720, fps));
       const d = await VideoDecoder.isConfigSupported({ codec, codedWidth: 1280, codedHeight: 720 });
       if (e.supported && d.supported) { H.codec = codec; return true; }
     } catch {}
@@ -3407,10 +3539,12 @@ async function h264Probe() {
 }
 function h264Config() {
   try { if (H.enc && H.enc.state !== 'closed') H.enc.close(); } catch {}
-  H.cfg = null; H.n = 0;
+  H.cfg = null; H.kt = -1e9;
   H.enc = new VideoEncoder({
     output: (chunk, meta) => {
-      if (meta && meta.decoderConfig) H.cfg = { ...meta.decoderConfig, codedWidth: meta.decoderConfig.codedWidth || H.w, codedHeight: meta.decoderConfig.codedHeight || H.h };
+      FQ.out++;
+      // samme opsætning som før (fx efter skift fra 60 til 30): behold objektet, så klip og afspilning går hen over skiftet
+      if (meta && meta.decoderConfig && !sameCfg(H.cfg, meta.decoderConfig)) H.cfg = { ...meta.decoderConfig, codedWidth: meta.decoderConfig.codedWidth || H.w, codedHeight: meta.decoderConfig.codedHeight || H.h };
       if (!H.cfg) return;
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
@@ -3419,7 +3553,18 @@ function h264Config() {
     error: (e) => h264Fail('Videochippen gav en fejl: ' + (e && e.message ? e.message : e)),
   });
   H.w = CAP_W; H.h = CAP_H;
-  H.enc.configure({ codec: H.codec, width: H.w, height: H.h, bitrate: H_BITRATE, framerate: 30, latencyMode: 'realtime', avc: { format: 'avc' } });
+  H.enc.configure(h264Cfg(H.codec, H.w, H.h, capFps()));
+}
+function sameCfg(a, b) {
+  if (!a || a.codec !== b.codec || (b.codedWidth && b.codedWidth !== a.codedWidth) || (b.codedHeight && b.codedHeight !== a.codedHeight)) return false;
+  const u = (d) => (!d ? new Uint8Array(0) : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d));
+  const x = u(a.description), y = u(b.description);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+// skift af takt i samme encoder: bufferen beholdes, og næste billede bliver et nøglebillede
+function h264Rate() {
+  if (ENG !== 'h264' || !H.enc || H.enc.state !== 'configured') return;
+  try { H.enc.configure(h264Cfg(H.codec, H.w, H.h, capFps())); H.kt = -1e9; } catch (e) { console.warn('takt', e); }
 }
 function h264Encode(t) {
   if (!H.enc || H.enc.state === 'closed' || H.w !== CAP_W || H.h !== CAP_H) h264Config();
@@ -3428,7 +3573,10 @@ function h264Encode(t) {
   let vf = null;
   try {
     vf = new VideoFrame(capC, { timestamp: Math.round(t * 1e6) });
-    H.enc.encode(vf, { keyFrame: H.n++ % H_GOP === 0 });
+    const key = t - H.kt >= H_KEY || t < H.kt;
+    H.enc.encode(vf, { keyFrame: key });
+    if (key) H.kt = t;
+    FQ.enc++;
   } catch (e) { h264Fail('Kunne ikke komprimere: ' + e.message); }
   finally { if (vf) vf.close(); }
 }
@@ -3523,7 +3671,8 @@ async function makeClip264(s, a, b) {
   const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: cfg.codedWidth, height: cfg.codedHeight }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
   ch.forEach((f, k) => {
     const ts = Math.round((f.t - t0) * 1e6);
-    const nx = ch[k + 1] ? Math.round((ch[k + 1].t - t0) * 1e6) : ts + 33333;
+    // sidste billede varer lige så længe som det forrige (1/30 eller 1/60 s)
+    const nx = ch[k + 1] ? Math.round((ch[k + 1].t - t0) * 1e6) : ts + (k ? Math.round((f.t - ch[k - 1].t) * 1e6) : 33333);
     mux.addVideoChunkRaw(f.data, f.key ? 'key' : 'delta', ts, Math.max(1, nx - ts), k === 0 ? { decoderConfig: cfg } : undefined);
   });
   mux.finalize();
@@ -3554,5 +3703,5 @@ async function thumb264(ch, upto) {
 }
 
 // til test
-window.__springklip = { tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+window.__springklip = { fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
