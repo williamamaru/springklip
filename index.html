@@ -134,6 +134,7 @@ main{min-height:0;overflow:hidden;position:relative}
 @media (hover:hover){.pv button:hover{background:rgb(46 53 62 / .9)}}
 .pv button[aria-pressed=true],.pv button[aria-pressed=true]:hover{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 .pvR button[data-n]{font-size:var(--fs-s);padding:0 14px}
+.pvR.mini button:not([data-n]){display:none} /* kun Nulstil bliver stående i et efterladt billede */
 .pvR button.no{visibility:hidden} /* pladsen holdes, så de andre knapper ikke flytter sig under fingeren */
 .pv.slim .pvR{gap:3px;padding:0 2px}
 .pv.slim button{min-width:44px;padding:0 6px}

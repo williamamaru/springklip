@@ -413,6 +413,7 @@ let sel = 0, zoneEdit = null, zoneMode = false;
 // Ellers: billedet stod på tiden a, da klokken var w, og løber derfra med farten rate (1, ½ eller ¼).
 // Ny fart eller pause sætter blot et nyt anker på det sted, der vises, så billedet aldrig hopper.
 // held = en finger (eller tidslinjen) holder billedet fast lige nu.
+// pn = hvornår pausen begyndte: tallet i billedet står stille sammen med billedet
 const pvNew = () => ({ home: true, a: 0, w: 0, rate: 1, paused: false, held: false });
 const pv = [0, 1, 2, 3].map(pvNew);
 let big = -1; // stort billede: nummeret på det billede, der fylder hele scenen (-1 = alle)
@@ -505,7 +506,7 @@ function settle(i) {
 const off = (i) => { const p = pv[i]; return !p.home && (p.paused || p.rate !== 1 || Math.abs(now() - viewT(i) - S.delays[i]) > 0.5); };
 // sæt nyt anker på det sted, der vises nu (eller på t)
 function anchor(i, t = viewT(i)) { const p = pv[i]; p.a = t; p.w = now(); p.home = false; }
-function setPaused(i, on) { if (pv[i].paused === on) return; anchor(i); pv[i].paused = on; settle(i); }
+function setPaused(i, on) { if (pv[i].paused === on) return; anchor(i); pv[i].paused = on; pv[i].pn = now(); settle(i); }
 function setRate(i, r) { anchor(i); pv[i].rate = r; pv[i].slowEnd = false; settle(i); }
 function moveView(i, sec) { anchor(i, clampT(viewT(i) + sec)); }
 // ét billede frem/tilbage: til nabobilledet i bufferen (afstanden kan være 1/30 eller 1/60 s)
@@ -534,7 +535,9 @@ function panes(cw, ch) {
   if (n === 2) {
     // ved siden af hinanden eller over hinanden: vælg den, hvor kamerabilledet fylder mest (mindst sort / mindst beskæring)
     const A = CAP_W / CAP_H, fitA = (w, h) => (w / h > A ? h * h * A : w * w / A);
-    if (fitA(cw / 2 - g / 2, ch) >= fitA(cw, ch / 2 - g / 2) * 0.98) return [{ x: 0, y: 0, w: cw / 2 - g / 2, h: ch }, { x: cw / 2 + g / 2, y: 0, w: cw / 2 - g / 2, h: ch }];
+    // målt på hele vinduet, ikke scenen: ellers byttede billederne plads, hver gang bjælken kom frem eller forsvandt
+    const W = innerWidth, H0 = innerHeight;
+    if (fitA(W / 2, H0) >= fitA(W, H0 / 2) * 0.98) return [{ x: 0, y: 0, w: cw / 2 - g / 2, h: ch }, { x: cw / 2 + g / 2, y: 0, w: cw / 2 - g / 2, h: ch }];
     return [{ x: 0, y: 0, w: cw, h: ch / 2 - g / 2 }, { x: 0, y: ch / 2 + g / 2, w: cw, h: ch / 2 - g / 2 }];
   }
   const w = cw / 2 - g / 2, h = ch / 2 - g / 2;
@@ -629,7 +632,7 @@ const pvE = [0, 1, 2, 3].map((i) => {
   $('pvs').appendChild(el);
   const q = (c) => el.querySelector(c), row = q('.pvR');
   const o = { el, f: q('.pvF'), t: q('.pvT'), s: q('.pvT span'), all: q('.pvAll'), row, n: q('[data-n]'), rates: [...el.querySelectorAll('[data-r]')], key: '', txt: '' };
-  row.addEventListener('pointerdown', () => pvShow(i));
+  row.addEventListener('pointerdown', () => { if (!row.classList.contains('mini')) pvShow(i); }); // står Nulstil alene, må rækken ikke folde sig ud midt i trykket
   for (const b of o.rates) b.onclick = () => {
     const r = +b.dataset.r, p = pv[i];
     pvShow(i);
@@ -637,7 +640,7 @@ const pvE = [0, 1, 2, 3].map((i) => {
     else { setRate(i, r); setPaused(i, false); } // slowmotion fra en pause starter afspilningen
     syncBar();
   };
-  o.n.onclick = () => { pv[i] = pvNew(); pvShow(i); syncBar(); };
+  o.n.onclick = () => { pv[i] = pvNew(); if (!row.classList.contains('mini')) pvShow(i); syncBar(); };
   o.all.onclick = () => setBig(-1);
   // ét billede ad gangen; hold nede = gentag (vent på, at billedet er tegnet, så det ikke løber fra øjet)
   for (const b of el.querySelectorAll('[data-s]')) {
@@ -675,23 +678,28 @@ function pvLayout(P, RS, dpr) {
       Object.assign(o.t.style, { left: px(R.x - p.x) + 10 + 'px', top: top + 8 + 'px' });
       // knapperne står så langt nede som muligt: i det sorte under billedet, når der er plads, så de dækker mindst muligt
       // (og op over "Knapper" i nederste venstre hjørne, hvis de ellers ville ramme hinanden)
+      const mini = o.row.classList.contains('mini'); o.row.classList.remove('mini'); // mål med alle knapper, så rækken ikke flytter sig senere
       const rh = o.row.offsetHeight, corner = !p.x && p.y + p.h >= screen.height - 2 && o.rates[0].offsetLeft < (innerWidth <= 700 || innerHeight <= 480 ? 56 : 128);
       o.row.style.top = Math.min(rb + 6, h - rh - (corner ? 58 : 6)) + 'px';
+      o.row.classList.toggle('mini', mini);
     }
-    const s = pv[i], drag = s.held && [...drags.values()].some((d) => d.i === i && d.moved), fil = filling(i), b = Math.max(0, now() - viewT(i)), dev = off(i) || drag;
+    const s = pv[i], drag = s.held && [...drags.values()].some((d) => d.i === i && d.moved), fil = filling(i), b = Math.max(0, (s.paused ? s.pn : now()) - viewT(i)), dev = off(i) || drag;
     const atEdge = !s.home && !s.paused && !s.held && s.rate === 1 && viewT(i) - edge() < 0.5;
     if (!atEdge) s.atEdge = s.slowEnd = false;
     let x = drag ? (b < 0.05 ? 'Live' : `−${b.toFixed(1).replace('.', ',')} s`) : secTxt(b);
     if (fil) x = `Live · forsinket om ${Math.max(1, Math.ceil(ring.length ? S.delays[i] - (now() - ring[0].t) : S.delays[i]))} s`;
     if (s.rate !== 1 && !s.home) x = (s.rate === 0.5 ? '½× ' : '¼× ') + x;
-    if (atEdge) x += s.slowEnd ? ' · ældste, normal fart' : ' · ældste';
+    if (atEdge) x += s.slowEnd ? ' · længst tilbage, normal fart' : ' · længst tilbage';
     if (bar && S.views > 1) x = LET[i] + '  ' + x; // bogstavet bruges kun sammen med "Forsinkelse A" i bjælken
     if (!bar && i === P[0].i && S.clipOn === false && !dev) x += ' · klip fra';
     if (o.txt !== x) { o.txt = x; o.s.textContent = x; }
     const cls = 'pvT' + (dev ? ' dev' : '') + (s.paused && !drag ? ' pau' : '') + (drag ? ' drag' : '') + (big >= 0 || S.views === 1 ? ' lg' : '');
     if (o.t.className !== cls) o.t.className = cls;
     o.f.hidden = !(bar && S.views > 1 && big < 0 && i === sel);
-    showBtn(o.row, !drag && (s.paused || now() < pvUntil[i]));
+    // afviger billedet, bliver Nulstil stående alene, så den næste gymnast kan rette det med ét tryk
+    const full = s.paused || now() < pvUntil[i];
+    if (o.row.classList.contains('mini') === full) { o.row.classList.toggle('mini', !full); if (full) showBtn(o.row, false); } // nye knapper skal låses op på ny (dobbelttryk)
+    showBtn(o.row, !drag && (full || dev));
     if (o.n.classList.contains('no') === dev) o.n.classList.toggle('no', !dev);
     for (const r of o.rates) { const on = String(!s.home && s.rate === +r.dataset.r); if (r.getAttribute('aria-pressed') !== on) r.setAttribute('aria-pressed', on); }
     showBtn(o.all, big >= 0);
@@ -706,16 +714,18 @@ function syncDelayUI() {
 }
 function setDelay(v) {
   S.delays[sel] = Math.max(0, Math.min(90, Math.round(v)));
-  if (pv[sel].paused) anchor(sel, clampT(now() - S.delays[sel])); else pv[sel] = pvNew();
-  save(); syncDelayUI();
+  pv[sel] = pvNew(); // også fra pause: så ses den nye forsinkelse med det samme (man vælger billedet ved at trykke på det)
+  save(); syncDelayUI(); syncBar();
 }
 $('dMinus').onclick = () => setDelay(S.delays[sel] - 1);
 $('dPlus').onclick = () => setDelay(S.delays[sel] + 1);
 $('delayIn').onchange = (e) => { const v = e.target.value.trim() === '' ? NaN : +e.target.value; if (isFinite(v)) setDelay(v); else syncDelayUI(); }; // tomt felt = behold forrige værdi
 $('layoutSeg').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  S.views = +b.dataset.n; if (sel >= S.views) sel = 0;
-  save(); resetLags(); syncDelayUI();
+  // billeder, der bliver stående, beholder deres tid: en gymnast kan være midt i at se sit spring
+  const n0 = S.views; S.views = +b.dataset.n; if (sel >= S.views) sel = 0;
+  for (let i = Math.min(n0, S.views); i < 4; i++) pv[i] = pvNew();
+  big = -1; save(); syncDelayUI(); syncBar();
 };
 syncDelayUI();
 const needCam = () => { if (running) return false; toast('Start kameraet først'); return true; };
@@ -815,10 +825,10 @@ function dragEnd(e, cancel) {
   else if (cancel || d.far) Object.assign(p, d.snap); // ikke et tryk (fx en strygning op ad): som om intet var sket
   else {
     const t = performance.now(), L = lastTap[i];
-    if (L && t - L.t < DBL_MS) { Object.assign(p, L.snap); lastTap[i] = null; dblTap(i); }
+    if (L && t - L.t < DBL_MS && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 90) { Object.assign(p, L.snap); lastTap[i] = null; dblTap(i); }
     else {
-      lastTap[i] = { t, snap: d.snap };
-      p.held = false; p.w = now(); p.paused = !d.snap.paused; settle(i); pvShow(i);
+      lastTap[i] = { t, x: e.clientX, y: e.clientY, snap: d.snap };
+      p.held = false; p.w = now(); p.paused = !d.snap.paused; p.pn = now(); settle(i); pvShow(i);
     }
   }
   syncBar();
