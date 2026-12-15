@@ -320,7 +320,14 @@ function onFrame(t) {
 const screen = $('screen');
 const sx = screen.getContext('2d');
 const LET = ['A', 'B', 'C', 'D'];
-let lags = S.delays.slice(), paused = false, pausedAt = [0, 0, 0, 0], sel = 0, zoneEdit = null, zoneMode = false;
+let sel = 0, zoneEdit = null, zoneMode = false;
+// Hvert billede har sin egen tid. home = følger bare den indstillede forsinkelse.
+// Ellers: billedet stod på tiden a, da klokken var w, og løber derfra med farten rate (1, ½ eller ¼).
+// Ny fart eller pause sætter blot et nyt anker på det sted, der vises, så billedet aldrig hopper.
+// held = en finger (eller tidslinjen) holder billedet fast lige nu.
+const pvNew = () => ({ home: true, a: 0, w: 0, rate: 1, paused: false, held: false });
+const pv = [0, 1, 2, 3].map(pvNew);
+let big = -1; // stort billede: nummeret på det billede, der fylder hele scenen (-1 = alle)
 const vs = [0, 1, 2, 3].map(() => ({ cur: null, idx: -1 }));
 // Billeder afkodes et par billeder før de skal vises, så der altid ligger et klar. Afkodede billeder deles mellem visningerne.
 const decoded = new Set();
@@ -336,10 +343,28 @@ setInterval(() => {
 function perfText() {
   return `Motor: ${ENG === 'h264' ? 'ny (H.264)' : 'standard (JPEG)'} · gemmer ${perf.fpsCap.toFixed(0)} billeder/sek. · viste ${perf.fpsShown.toFixed(0)} billeder/sek. under Live · komprimering: ${ENG === 'h264' ? 'videochippen' : encW ? 'i baggrunden' : 'på hovedtråden (langsommere)'} · tidsstempler: ${cam.requestVideoFrameCallback ? 'fra kameraet' : 'fra skærmen'} · billedstørrelse ${CAP_W}×${CAP_H}`;
 }
-function ensureDecoded(f) {
-  if (!f || f.bmp || f.dec) return;
+let decBusy = 0;
+function ensureDecoded(f, max = 12) {
+  if (!f || f.bmp || f.dec || decBusy >= max) return;
+  decBusy++;
   const p = createImageBitmap(f.blob);
-  f.dec = p.then((b) => { f.dec = null; if (f.gone) { b.close && b.close(); return; } f.bmp = b; decoded.add(f); }).catch(() => { f.dec = null; });
+  f.dec = p.then((b) => { decBusy--; f.dec = null; if (f.gone) { b.close && b.close(); return; } f.bmp = b; decoded.add(f); }, () => { decBusy--; f.dec = null; });
+}
+function setCur(v, f) {
+  const o = v.cur; v.cur = f;
+  if (o && o !== f && o.gone && o.bmp && !vs.some((x) => x.cur === o)) { o.bmp.close && o.bmp.close(); o.bmp = null; } // smidt ud af bufferen, mens det stod på pause
+}
+// Standardmotoren: sæt v.cur til billedet på tiden t, eller det nærmeste der er klar, så billedet følger fingeren under et hurtigt træk.
+function jpegFrame(v, t, still) {
+  const idx = findFrame(t);
+  if (idx < 0) return; // ældre end bufferen: behold det sidste billede
+  ensureDecoded(ring[idx]);
+  if (still) { ensureDecoded(ring[idx - 1], 4); ensureDecoded(ring[idx + 1], 4); } // naboerne klar til ét billede frem/tilbage
+  else for (let k = idx + 1; k < Math.min(ring.length, idx + 4); k++) ensureDecoded(ring[k], 10);
+  if (ring[idx].bmp) { setCur(v, ring[idx]); return; }
+  let best = null, d = v.cur ? Math.min(1.5, Math.abs(v.cur.t - t)) : 1.5;
+  for (const f of decoded) { const e = Math.abs(f.t - t); if (f.bmp && e < d && (still || f.t <= t)) { best = f; d = e; } }
+  if (best) setCur(v, best);
 }
 function dropDecoded(f) {
   f.gone = true;
@@ -352,8 +377,45 @@ function pruneDecoded(ts) {
     f.bmp && f.bmp.close && f.bmp.close(); f.bmp = null; decoded.delete(f);
   }
 }
-function resetLags() { lags = S.delays.slice(); paused = false; $('pause').textContent = 'Pause'; }
-function viewT(i) { return paused ? pausedAt[i] : now() - lags[i]; }
+const oldest = () => (ring.length ? ring[0].t : now());
+// Så langt tilbage kan der spoles. Lidt luft, så billedet ikke smides ud, mens det vises. bufferSec tages med, fordi H.264
+// smider et helt sekund ud ad gangen: med den glider kanten jævnt i stedet for at hoppe.
+const edge = () => Math.min(now(), Math.max(oldest(), now() - bufferSec()) + 0.3);
+const clampT = (t) => Math.max(edge(), Math.min(now(), t));
+function resetLags() { for (let i = 0; i < 4; i++) pv[i] = pvNew(); big = -1; syncBar(); }
+// mens forsinkelsen fyldes op, vises live-billedet
+const filling = (i) => pv[i].home && (!ring.length || now() - S.delays[i] < ring[0].t);
+function viewT(i) {
+  const p = pv[i], n = now();
+  if (p.home) return filling(i) ? n : n - S.delays[i];
+  if (p.paused || p.held) return p.a;
+  return Math.min(n, p.a + (n - p.w) * p.rate);
+}
+// Et billede, der afspiller, kan ikke være ældre end bufferen (slowmotion, der er gledet helt tilbage, eller en lang pause):
+// fortsæt fra det ældste i normal fart. Kanten løber selv med normal fart, så herfra går det jævnt.
+function settle(i) {
+  const p = pv[i];
+  if (p.home || p.paused || p.held || viewT(i) >= edge()) return;
+  p.slowEnd = p.rate !== 1 || (p.slowEnd && p.atEdge); p.atEdge = true;
+  p.a = edge() + 0.05; p.w = now(); p.rate = 1;
+}
+// spolet, på pause eller i slowmotion (under et halvt sekund fra det indstillede tæller ikke)
+const off = (i) => { const p = pv[i]; return !p.home && (p.paused || p.rate !== 1 || Math.abs(now() - viewT(i) - S.delays[i]) > 0.5); };
+// sæt nyt anker på det sted, der vises nu (eller på t)
+function anchor(i, t = viewT(i)) { const p = pv[i]; p.a = t; p.w = now(); p.home = false; }
+function setPaused(i, on) { if (pv[i].paused === on) return; anchor(i); pv[i].paused = on; settle(i); }
+function setRate(i, r) { anchor(i); pv[i].rate = r; pv[i].slowEnd = false; settle(i); }
+function moveView(i, sec) { anchor(i, clampT(viewT(i) + sec)); }
+// ét billede frem/tilbage: til nabobilledet i bufferen (afstanden kan være 1/30 eller 1/60 s)
+function stepView(i, dir) {
+  let k = findFrame(viewT(i));
+  if (k < 0) { if (dir < 0) return; k = findFrame(edge()); } // pausen er ældre end bufferen: frem = det ældste, der findes
+  const f = ring[k + dir];
+  setPaused(i, true);
+  if (f && (dir > 0 || f.t >= oldest())) anchor(i, f.t);
+}
+// tiden på det billede, der faktisk er tegnet
+const shownT = (i) => { const c = vs[i].cur; return c ? (c.t ?? c.timestamp / 1e6) : null; };
 function findFrame(t) {
   let lo = 0, hi = ring.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (ring[m].t <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
@@ -376,6 +438,8 @@ function panes(cw, ch) {
   const w = cw / 2 - g / 2, h = ch / 2 - g / 2;
   return [{ x: 0, y: 0, w, h }, { x: cw / 2 + g / 2, y: 0, w, h }, { x: 0, y: ch / 2 + g / 2, w, h }, { x: cw / 2 + g / 2, y: ch / 2 + g / 2, w, h }];
 }
+// de billeder, der vises nu: alle, eller kun det store
+const panesV = (cw, ch) => (big >= 0 ? [{ x: 0, y: 0, w: cw, h: ch, i: big }] : panes(cw, ch).map((p, i) => ({ ...p, i })));
 // Udfyld skærm: billedet fylder hele feltet (kanterne beskæres) i stedet for sorte kanter
 function coverCrop(iw, ih, R) {
   const s = Math.max(R.w / iw, R.h / ih), sw = R.w / s, sh = R.h / s;
@@ -386,81 +450,42 @@ function drawImg(img, R, c) {
   if (S.flip) { sx.save(); sx.translate(R.x + R.w, R.y); sx.scale(-1, 1); d(0, 0); sx.restore(); }
   else d(R.x, R.y);
 }
-function label(x, y, text, sub, dpr, on) {
-  sx.save();
-  sx.font = `800 ${22 * dpr}px -apple-system,Arial,sans-serif`;
-  const w1 = sx.measureText(text).width;
-  sx.font = `500 ${15 * dpr}px -apple-system,Arial,sans-serif`;
-  const w2 = sub ? sx.measureText(sub).width + 8 * dpr : 0;
-  sx.fillStyle = on ? '#f29a1f' : '#000c';
-  const bw = w1 + w2 + 20 * dpr, bh = 36 * dpr;
-  sx.beginPath(); (sx.roundRect ? sx.roundRect(x, y, bw, bh, 8 * dpr) : sx.rect(x, y, bw, bh)); sx.fill();
-  sx.fillStyle = on ? '#1d1203' : '#fff';
-  sx.textBaseline = 'middle';
-  sx.font = `800 ${22 * dpr}px -apple-system,Arial,sans-serif`; sx.fillText(text, x + 10 * dpr, y + bh / 2);
-  if (sub) { sx.font = `500 ${15 * dpr}px -apple-system,Arial,sans-serif`; sx.fillStyle = on ? '#1d1203' : '#9aa7b4'; sx.fillText(sub, x + 18 * dpr + w1, y + bh / 2 + 1); }
-  sx.restore();
-}
-// Stort mærke midt/øverst i billedet, læseligt på 4 m: PAUSE (lys) og SPOLET (orange). Aldrig rødt (rød = optager).
-function stateMark(R, dpr, kind, text) {
-  const h = Math.max(44 * dpr, Math.min(R.h * 0.14, 88 * dpr)), fs = h * 0.56, pad = h * 0.4;
-  sx.save();
-  sx.font = `800 ${fs}px -apple-system,Arial,sans-serif`;
-  const tw = sx.measureText(text).width, iw = kind === 'pause' ? h * 0.36 : 0;
-  const w = tw + pad * 2 + (iw ? iw + pad * 0.7 : 0);
-  const x = R.x + (R.w - w) / 2, y = R.y + (R.w < 480 * dpr ? 56 * dpr : 12 * dpr);
-  sx.fillStyle = kind === 'pause' ? '#f1f3f5' : '#f29a1f';
-  sx.beginPath(); (sx.roundRect ? sx.roundRect(x, y, w, h, h * 0.2) : sx.rect(x, y, w, h)); sx.fill();
-  sx.fillStyle = kind === 'pause' ? '#14181c' : '#1d1203';
-  let tx = x + pad;
-  if (iw) { const bw = iw * 0.36, bh = h * 0.5, by = y + (h - bh) / 2; sx.fillRect(tx, by, bw, bh); sx.fillRect(tx + iw - bw, by, bw, bh); tx += iw + pad * 0.7; }
-  sx.textBaseline = 'middle'; sx.fillText(text, tx, y + h / 2 + fs * 0.04);
-  sx.restore();
-}
 function drawLoop() {
   requestAnimationFrame(drawLoop);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.round(screen.clientWidth * dpr), ch = Math.round(screen.clientHeight * dpr);
   if (!cw || !ch) return;
   if (screen.width !== cw || screen.height !== ch) { screen.width = cw; screen.height = ch; }
-  if (!running && !vs[0].cur) return;
+  for (let i = 0; i < S.views; i++) settle(i);
+  if (!running && !vs.some((v) => v.cur)) return;
   sx.fillStyle = '#000'; sx.fillRect(0, 0, cw, ch);
   if (zoneMode) {
     const R = fitRect(cw, ch);
     if (cam.readyState >= 2) sx.drawImage(cam, R.x, R.y, R.w, R.h);
     drawZone(R, true);
-    label(12 * dpr, 12 * dpr, 'Live', 'felter', dpr, false);
+    pvLayout(null);
     return;
   }
-  const P = panes(cw, ch), have = ring.length ? now() - ring[0].t : 0;
-  const viewTs = [];
-  P.forEach((p, i) => {
-    const v = vs[i], t = viewT(i), idx = findFrame(t);
+  const P = panesV(cw, ch), viewTs = [], RS = [];
+  P.forEach((p) => {
+    const i = p.i, v = vs[i], t = viewT(i), fil = filling(i);
     viewTs.push(t);
-    const behind = Math.max(0, now() - t);
-    const filling = !paused && (idx < 0 || have + 0.5 < behind);
-    if (ENG === 'h264') { if (!filling) v.cur = h264Frame(i, t); }
-    else if (idx >= 0) {
-      for (let k = idx; k < Math.min(ring.length, idx + 4); k++) ensureDecoded(ring[k]);
-      if (ring[idx].bmp) { v.cur = ring[idx]; v.idx = idx; }
-    }
+    if (!fil) { if (ENG === 'h264') v.cur = h264Frame(i, t); else jpegFrame(v, t, pv[i].paused || pv[i].held); }
     const vb = ENG === 'h264' ? v.cur : v.cur && v.cur.bmp;
-    const src = filling ? null : vb;
+    const src = fil ? null : vb;
     const fill = S.fill && !S.showDet; // genkendelsen tegnes ovenpå hele billedet, så den kræver det ubeskårne billede
     const R = fill ? { ...p } : fitRect(p.w, p.h, p.x, p.y, src ? src.displayWidth || src.width : CAP_W, src ? src.displayHeight || src.height : CAP_H);
+    RS.push(R);
     // mens forsinkelsen fyldes op, vises live-billedet, så man kan se at kameraet virker
-    if (filling && cam.readyState >= 2) drawImg(cam, R, fill ? coverCrop(cam.videoWidth || CAP_W, cam.videoHeight || CAP_H, R) : null);
+    if (fil && cam.readyState >= 2) drawImg(cam, R, fill ? coverCrop(cam.videoWidth || CAP_W, cam.videoHeight || CAP_H, R) : null);
     else if (vb) drawImg(vb, R, fill ? coverCrop(vb.displayWidth || vb.width, vb.displayHeight || vb.height, R) : null);
     else { sx.fillStyle = '#9aa7b4'; sx.font = `${16 * dpr}px Arial`; sx.textAlign = 'center'; sx.fillText('Venter på kameraet …', p.x + p.w / 2, p.y + p.h / 2); sx.textAlign = 'start'; }
-    const txt = (P.length > 1 ? LET[i] + '  ' : '') + (filling ? 'Live' : behind < 0.5 ? 'Live' : `Forsinket ${Math.round(behind)} s`);
-    const sub = paused ? 'pause' : filling ? `forsinkelse om ${Math.max(1, Math.ceil(behind - have))} s` : (Math.abs(lags[i] - S.delays[i]) > 0.5 ? 'spolet' : '');
-    label(R.x + 10 * dpr, R.y + 10 * dpr, txt, S.clipOn === false && i === 0 && !paused ? (sub ? sub + ' · klip fra' : 'klip fra') : sub, dpr, P.length > 1 && i === sel);
-    if (paused) stateMark(R, dpr, 'pause', 'PAUSE');
-    else if (!filling && Math.abs(lags[i] - S.delays[i]) > 0.5) { const d = Math.round(lags[i] - S.delays[i]); stateMark(R, dpr, 'seek', `SPOLET ${d > 0 ? '−' : '+'}${Math.abs(d)} s`); }
-    if (P.length > 1 && i === sel) { sx.strokeStyle = '#f29a1f'; sx.lineWidth = 3 * dpr; sx.strokeRect(R.x + 1.5 * dpr, R.y + 1.5 * dpr, R.w - 3 * dpr, R.h - 3 * dpr); }
   });
-  for (let i = P.length; i < 4; i++) { if (ENG === 'h264' && HP[i].dec) hpDrop(i); vs[i].cur = null; }
-  if (vs[0].cur && vs[0].cur !== perf.lastShown) { perf.lastShown = vs[0].cur; perf.shown++; }
+  pvLayout(P, RS, dpr);
+  // Billeder, der er skjult bag et stort billede, afkodes ikke, men beholder deres sidste billede (et billede på pause kan være ældre end bufferen)
+  for (let i = S.views; i < 4; i++) { if (ENG === 'h264' && HP[i].dec) hpDrop(i); vs[i].cur = null; }
+  const v0 = vs[P[0].i];
+  if (v0.cur && v0.cur !== perf.lastShown) { perf.lastShown = v0.cur; perf.shown++; }
   if (ENG !== 'h264') pruneDecoded(viewTs);
   if (S.showDet && running && cam.readyState >= 2) drawDet(cw, ch, dpr);
   if (hold.on) { // tydeligt mærke, så man kan se at holdomgangen optages, også når knapperne er skjult
@@ -473,6 +498,105 @@ function drawLoop() {
 }
 requestAnimationFrame(drawLoop);
 
+// ---- Tekst og knapper i hvert billede (HTML oven på lærredet) ----
+const pvBox = [null, null, null, null], pvUntil = [0, 0, 0, 0]; // billedets plads på skærmen, og hvor længe knaprækken vises
+const secTxt = (b) => (b < 0.5 ? 'Live' : `−${Math.round(b)} s`);
+// Knapper, der dukker op ved et tryk, kan først trykkes på lidt efter, så de ikke tager det andet tryk i et dobbelttryk
+function showBtn(el, on) {
+  if (el.classList.contains('show') === on) return;
+  el.classList.toggle('show', on); el.classList.remove('armed');
+  clearTimeout(el._arm); if (on) el._arm = setTimeout(() => el.classList.add('armed'), DBL_MS);
+}
+const pvShow = (i) => { pvUntil[i] = now() + 5; };
+const ICO = {
+  back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-9 7 9 7z" fill="currentColor"/><path d="M19 5v14"/></svg>',
+  fwd: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l9 7-9 7z" fill="currentColor"/><path d="M5 5v14"/></svg>',
+  all: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>',
+  pause: '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1h3.4v12H1zM7.6 1H11v12H7.6z"/></svg>',
+};
+const pvE = [0, 1, 2, 3].map((i) => {
+  const el = document.createElement('div');
+  el.className = 'pv'; el.hidden = true;
+  el.innerHTML = `<i class="pvF"></i><div class="pvT">${ICO.pause}<span></span></div>
+    <button class="pvAll"></button>
+    <div class="pvR" role="group" aria-label="Billede ${LET[i]}">
+      <button data-r="0.5" aria-label="Halv fart" aria-pressed="false">½×</button><button data-r="0.25" aria-label="Kvart fart" aria-pressed="false">¼×</button>
+      <button data-s="-1" aria-label="Ét billede tilbage">${ICO.back}</button><button data-s="1" aria-label="Ét billede frem">${ICO.fwd}</button>
+      <button data-n aria-label="Nulstil: tilbage til den indstillede forsinkelse">Nulstil</button>
+    </div>`;
+  $('pvs').appendChild(el);
+  const q = (c) => el.querySelector(c), row = q('.pvR');
+  const o = { el, f: q('.pvF'), t: q('.pvT'), s: q('.pvT span'), all: q('.pvAll'), row, n: q('[data-n]'), rates: [...el.querySelectorAll('[data-r]')], key: '', txt: '' };
+  row.addEventListener('pointerdown', () => pvShow(i));
+  for (const b of o.rates) b.onclick = () => {
+    const r = +b.dataset.r, p = pv[i];
+    pvShow(i);
+    if (p.rate === r) setRate(i, 1); // tryk igen = normal fart
+    else { setRate(i, r); setPaused(i, false); } // slowmotion fra en pause starter afspilningen
+    syncBar();
+  };
+  o.n.onclick = () => { pv[i] = pvNew(); pvShow(i); syncBar(); };
+  o.all.onclick = () => setBig(-1);
+  // ét billede ad gangen; hold nede = gentag (vent på, at billedet er tegnet, så det ikke løber fra øjet)
+  for (const b of el.querySelectorAll('[data-s]')) {
+    const dir = +b.dataset.s; let t0 = null, iv = null;
+    const stop = () => { clearTimeout(t0); clearInterval(iv); };
+    const go = () => { stepView(i, dir); pvShow(i); syncBar(); };
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      try { b.setPointerCapture(e.pointerId); } catch {}
+      stop(); go();
+      let wait = 0;
+      t0 = setTimeout(() => { iv = setInterval(() => { if (Math.abs((shownT(i) ?? 0) - pv[i].a) > 0.002 && ++wait < 5) return; wait = 0; go(); }, 110); }, 400);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => b.addEventListener(ev, stop));
+    b.onclick = (e) => { if (!e.detail) go(); }; // tastatur og skærmlæser
+  }
+  return o;
+});
+// Kaldes for hver tegning; rører kun siden, når noget er ændret
+function pvLayout(P, RS, dpr) {
+  const live = running && P, bar = !document.body.classList.contains('calm') && !document.body.classList.contains('fs');
+  for (let i = 0; i < 4; i++) {
+    const o = pvE[i], k = live ? P.findIndex((p) => p.i === i) : -1;
+    if (k < 0) { if (!o.el.hidden) { o.el.hidden = true; o.key = ''; showBtn(o.row, false); showBtn(o.all, false); } continue; }
+    const p = P[k], R = RS[k], px = (v) => Math.round(v / dpr);
+    const top = Math.max(px(R.y - p.y), hold.on && p.y === 0 ? 44 : 0); // under holdomgang står det røde mærke øverst
+    const key = [p.x, p.y, p.w, p.h, R.x, R.y, R.w, R.h, top].join();
+    if (o.key !== key) {
+      o.key = key; o.el.hidden = false;
+      const w = px(p.w), h = px(p.h), rb = px(R.y - p.y + R.h);
+      pvBox[i] = { w, h };
+      Object.assign(o.el.style, { left: px(p.x) + 'px', top: px(p.y) + 'px', width: w + 'px', height: h + 'px' });
+      o.el.classList.toggle('slim', w < 330);
+      Object.assign(o.f.style, { left: px(R.x - p.x) + 'px', top: px(R.y - p.y) + 'px', width: px(R.w) + 'px', height: px(R.h) + 'px' });
+      Object.assign(o.t.style, { left: px(R.x - p.x) + 10 + 'px', top: top + 8 + 'px' });
+      // knapperne står så langt nede som muligt: i det sorte under billedet, når der er plads, så de dækker mindst muligt
+      // (og op over "Knapper" i nederste venstre hjørne, hvis de ellers ville ramme hinanden)
+      const rh = o.row.offsetHeight, corner = !p.x && p.y + p.h >= screen.height - 2 && o.rates[0].offsetLeft < (innerWidth <= 700 || innerHeight <= 480 ? 56 : 128);
+      o.row.style.top = Math.min(rb + 6, h - rh - (corner ? 58 : 6)) + 'px';
+    }
+    const s = pv[i], drag = s.held && [...drags.values()].some((d) => d.i === i && d.moved), fil = filling(i), b = Math.max(0, now() - viewT(i)), dev = off(i) || drag;
+    const atEdge = !s.home && !s.paused && !s.held && s.rate === 1 && viewT(i) - edge() < 0.5;
+    if (!atEdge) s.atEdge = s.slowEnd = false;
+    let x = drag ? (b < 0.05 ? 'Live' : `−${b.toFixed(1).replace('.', ',')} s`) : secTxt(b);
+    if (fil) x = `Live · forsinket om ${Math.max(1, Math.ceil(ring.length ? S.delays[i] - (now() - ring[0].t) : S.delays[i]))} s`;
+    if (s.rate !== 1 && !s.home) x = (s.rate === 0.5 ? '½× ' : '¼× ') + x;
+    if (atEdge) x += s.slowEnd ? ' · ældste, normal fart' : ' · ældste';
+    if (bar && S.views > 1) x = LET[i] + '  ' + x; // bogstavet bruges kun sammen med "Forsinkelse A" i bjælken
+    if (!bar && i === P[0].i && S.clipOn === false && !dev) x += ' · klip fra';
+    if (o.txt !== x) { o.txt = x; o.s.textContent = x; }
+    const cls = 'pvT' + (dev ? ' dev' : '') + (s.paused && !drag ? ' pau' : '') + (drag ? ' drag' : '') + (big >= 0 || S.views === 1 ? ' lg' : '');
+    if (o.t.className !== cls) o.t.className = cls;
+    o.f.hidden = !(bar && S.views > 1 && big < 0 && i === sel);
+    showBtn(o.row, !drag && (s.paused || now() < pvUntil[i]));
+    if (o.n.classList.contains('no') === dev) o.n.classList.toggle('no', !dev);
+    for (const r of o.rates) { const on = String(!s.home && s.rate === +r.dataset.r); if (r.getAttribute('aria-pressed') !== on) r.setAttribute('aria-pressed', on); }
+    showBtn(o.all, big >= 0);
+    if (big >= 0) { const a = S.views === 2 ? 'Begge' : `Alle ${S.views}`; if (o.all.dataset.a !== a) { o.all.dataset.a = a; o.all.innerHTML = ICO.all + a; o.all.setAttribute('aria-label', `Vis ${a.toLowerCase()} billeder`); } }
+  }
+}
+
 function syncDelayUI() {
   $('delayIn').value = S.delays[sel];
   $('delayLbl').innerHTML = (S.views > 1 ? `Forsinkelse ${LET[sel]}` : 'Forsinkelse') + '<small>sek. efter springet</small>';
@@ -480,8 +604,7 @@ function syncDelayUI() {
 }
 function setDelay(v) {
   S.delays[sel] = Math.max(0, Math.min(90, Math.round(v)));
-  lags[sel] = S.delays[sel];
-  if (paused) pausedAt[sel] = now() - lags[sel];
+  if (pv[sel].paused) anchor(sel, clampT(now() - S.delays[sel])); else pv[sel] = pvNew();
   save(); syncDelayUI();
 }
 $('dMinus').onclick = () => setDelay(S.delays[sel] - 1);
@@ -493,22 +616,23 @@ $('layoutSeg').onclick = (e) => {
   save(); resetLags(); syncDelayUI();
 };
 syncDelayUI();
-const oldest = () => (ring.length ? ring[0].t : now());
 const needCam = () => { if (running) return false; toast('Start kameraet først'); return true; };
-$('back5').onclick = () => {
-  if (needCam()) return;
-  for (let i = 0; i < 4; i++) { if (paused) pausedAt[i] = Math.max(oldest(), pausedAt[i] - 5); else lags[i] = Math.min(now() - oldest(), lags[i] + 5); }
-};
-$('fwd5').onclick = () => {
-  if (needCam()) return;
-  for (let i = 0; i < 4; i++) { if (paused) pausedAt[i] = Math.min(now(), pausedAt[i] + 5); else lags[i] = Math.max(0, lags[i] - 5); }
-};
+// Bjælkens knapper gælder de billeder, man kan se: alle, eller kun det store
+const shownPv = () => (big >= 0 ? [big] : [0, 1, 2, 3].slice(0, S.views));
+function syncBar() {
+  const L = shownPv(), all = L.length > 1 ? ' alle' : '', p = (L.every((i) => pv[i].paused) ? 'Afspil' : 'Pause') + all, n = 'Nulstil' + all;
+  if ($('pause').textContent !== p) $('pause').textContent = p;
+  if ($('toDelay').textContent !== n) $('toDelay').textContent = n;
+}
+$('back5').onclick = () => { if (!needCam()) shownPv().forEach((i) => moveView(i, -5)); };
+$('fwd5').onclick = () => { if (!needCam()) shownPv().forEach((i) => moveView(i, 5)); };
 $('pause').onclick = () => {
   if (needCam()) return;
-  if (paused) { for (let i = 0; i < 4; i++) lags[i] = Math.max(0, now() - pausedAt[i]); paused = false; $('pause').textContent = 'Pause'; }
-  else { for (let i = 0; i < 4; i++) pausedAt[i] = viewT(i); paused = true; $('pause').textContent = 'Afspil'; }
+  const L = shownPv(), on = !L.every((i) => pv[i].paused);
+  L.forEach((i) => setPaused(i, on)); syncBar();
 };
-$('toDelay').onclick = () => { if (!needCam()) resetLags(); };
+$('toDelay').onclick = () => { if (!needCam()) { shownPv().forEach((i) => { pv[i] = pvNew(); }); syncBar(); } };
+syncBar();
 $('flipBtn').onclick = () => { S.flip = !S.flip; save(); $('flipBtn').classList.toggle('on', S.flip); };
 $('flipBtn').classList.toggle('on', S.flip);
 $('fillBtn').onclick = () => { S.fill = !S.fill; save(); $('fillBtn').setAttribute('aria-pressed', S.fill); };
@@ -538,90 +662,126 @@ $('camSwitch').onclick = async () => {
     toast('Kunne ikke skifte kamera');
   }
 };
-// vælg billede ved tryk, og skjul knapperne når der ikke bliver rørt ved skærmen
-// Træk vandret på billedet for at spole: til venstre = tilbage i tid, til højre = frem mod live.
-// Hele skærmens bredde svarer til 20 sekunder. Dobbelttryk = pause/afspil.
-let drag = null, lastTap = 0;
+// ---- Fingre på billedet ----
+// Billedet fryser, så snart fingeren rører det. Slippes det igen uden træk, er det et tryk: pause/afspil for kun det billede.
+// Trækkes der vandret, følger billedet fingeren (venstre = tilbage, højre = frem mod live) og fortsætter derfra ved slip.
+// Dobbelttryk = stort billede og tilbage igen; det første tryk fortrydes, så pausen er uændret.
+// Hver finger har sit eget træk, så to personer kan bruge hver sit billede samtidig.
+const drags = new Map(), lastTap = [null, null, null, null];
+const DBL_MS = 350;
 function paneAt(e) {
-  const r = screen.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-  const x = (e.clientX - r.left) * dpr, y = (e.clientY - r.top) * dpr;
-  return Math.max(0, panes(screen.width, screen.height).findIndex((p) => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h));
+  const r = screen.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const d = (p) => Math.max(p.x - x, 0, x - p.x - p.w) + Math.max(p.y - y, 0, y - p.y - p.h); // rammes stregen mellem to billeder, tages det nærmeste
+  // samme mål som tegningen (devicePixelRatio indgår kun i afstanden mellem billederne)
+  return panesV(r.width, r.height).reduce((a, b) => (d(b) < d(a) ? b : a)).i;
 }
-function shiftView(i, sec) {
-  const lo = oldest(), hi = now();
-  if (paused) pausedAt[i] = Math.max(lo, Math.min(hi, pausedAt[i] + sec));
-  else lags[i] = Math.max(0, Math.min(hi - lo, lags[i] - sec));
-}
+// Træk: et kvart iPad-billede i bredden er ca. 7 s (84 px pr. sekund, ca. 1,5 cm), så man kan ramme et bestemt sted i en salto.
+// Hurtige træk tæller op til 6 gange så meget: et hurtigt strøg spoler ca. 20 s.
+const pxPerSec = (i) => Math.max(60, Math.min(110, (pvBox[i] ? pvBox[i].w : 590) / 7));
+const dragGain = (v) => 1 + 5 * Math.max(0, Math.min(1, (v - 600) / 1600));
 screen.addEventListener('pointerdown', (e) => {
-  if (zoneMode || !running) return;
-  const i = S.views === 1 ? 0 : paneAt(e);
-  if (S.views > 1) { sel = i; syncDelayUI(); }
-  drag = { i, x0: e.clientX, y0: e.clientY, moved: false, start: paused ? pausedAt[i] : lags[i], applied: 0, id: e.pointerId };
-  screen.setPointerCapture(e.pointerId);
+  if (zoneMode || !running || e.button > 0) return;
+  const i = paneAt(e);
+  for (const d of drags.values()) if (d.i === i) return; // finger nr. to på samme billede tæller ikke
+  if (sel !== i) { sel = i; syncDelayUI(); }
+  const p = pv[i], snap = { ...p };
+  anchor(i); p.held = true;
+  drags.set(e.pointerId, { i, p, snap, x0: e.clientX, y0: e.clientY, x: e.clientX, ts: e.timeStamp, v: 0, moved: false, far: false });
+  try { screen.setPointerCapture(e.pointerId); } catch {}
 });
 screen.addEventListener('pointermove', (e) => {
-  if (!drag || zoneMode || e.pointerId !== drag.id) return;
-  const dx = e.clientX - drag.x0;
-  if (!drag.moved && Math.abs(dx) < 10) return;
-  drag.moved = true;
-  const w = screen.getBoundingClientRect().width || 1;
-  const sec = (dx / w) * 20;
-  shiftView(drag.i, sec - drag.applied);
-  drag.applied = sec;
-  const box = $('dragBox'); box.hidden = false;
-  const behind = Math.max(0, now() - viewT(drag.i));
-  box.innerHTML = `${sec < 0 ? '−' : '+'}${Math.abs(sec).toFixed(1)} s<small>${behind < 0.5 ? 'live' : Math.round(behind) + ' s bagud'}</small>`;
-});
-const endDrag = (e) => {
-  if (!drag || (e && e.pointerId !== drag.id)) return;
-  $('dragBox').hidden = true;
-  if (!drag.moved) {
-    const t = performance.now();
-    if (t - lastTap < 320) { $('pause').click(); lastTap = 0; } else lastTap = t;
+  const d = drags.get(e.pointerId);
+  if (!d || zoneMode || pv[d.i] !== d.p) return;
+  if (!d.moved) {
+    const dx = Math.abs(e.clientX - d.x0), dy = Math.abs(e.clientY - d.y0);
+    if (dx < 10 || dx < dy * 0.8) { if (dx + dy > 30) d.far = true; return; }
+    // trækket regnes fra dette sted, så de første 10 px ikke giver et hop
+    d.moved = true; d.x = e.clientX; d.ts = e.timeStamp; lastTap[d.i] = null; return;
   }
-  drag = null;
-};
-screen.addEventListener('pointerup', endDrag);
-screen.addEventListener('pointercancel', endDrag);
+  const dx = e.clientX - d.x, dt = Math.max(8, e.timeStamp - d.ts);
+  if (!dx) return;
+  d.x = e.clientX; d.ts = e.timeStamp;
+  d.v += (Math.abs(dx) / dt * 1000 - d.v) * Math.min(1, dt / 50); // farten udjævnes over ca. 50 ms
+  d.p.a = clampT(d.p.a + (dx / pxPerSec(d.i)) * dragGain(d.v));
+});
+function dragEnd(e, cancel) {
+  const d = drags.get(e.pointerId);
+  if (!d) return;
+  drags.delete(e.pointerId);
+  const { i, p } = d;
+  if (pv[i] !== p) return; // nulstillet imens
+  if (d.moved) { p.held = false; p.w = now(); p.slowEnd = false; settle(i); pvShow(i); }
+  else if (cancel || d.far) Object.assign(p, d.snap); // ikke et tryk (fx en strygning op ad): som om intet var sket
+  else {
+    const t = performance.now(), L = lastTap[i];
+    if (L && t - L.t < DBL_MS) { Object.assign(p, L.snap); lastTap[i] = null; dblTap(i); }
+    else {
+      lastTap[i] = { t, snap: d.snap };
+      p.held = false; p.w = now(); p.paused = !d.snap.paused; settle(i); pvShow(i);
+    }
+  }
+  syncBar();
+}
+screen.addEventListener('pointerup', (e) => dragEnd(e, false));
+screen.addEventListener('pointercancel', (e) => dragEnd(e, true));
+screen.addEventListener('lostpointercapture', (e) => dragEnd(e, true)); // hvis systemet tager fingeren uden at sige til
+function dblTap(i) {
+  if (S.views > 1) { setBig(big >= 0 ? -1 : i); return; }
+  if (document.body.classList.contains('fs')) fsOff(true); else fsOn(); // med ét billede: fuld skærm til/fra
+}
+function setBig(i) {
+  big = i; if (i >= 0) sel = i;
+  pvUntil.fill(0);
+  syncDelayUI(); syncBar();
+}
 
 // Tidslinje: viser hvor i optagelsen det valgte billede er, og kan trækkes
 const scrub = $('scrub');
-let scrubbing = false;
-scrub.addEventListener('pointerdown', () => (scrubbing = true));
-scrub.addEventListener('pointerup', () => (scrubbing = false));
+let scrubP = null; // det billede, tidslinjen holder fast i, mens den trækkes
+scrub.addEventListener('pointerdown', () => { if (!running) return; scrubP = pv[sel]; anchor(sel); scrubP.held = true; });
+const scrubEnd = () => {
+  if (!scrubP) return;
+  const i = pv.indexOf(scrubP); scrubP = null;
+  if (i >= 0) { pv[i].held = false; pv[i].w = now(); settle(i); }
+  scrub.blur(); // ellers følger den ikke med tiden bagefter
+};
+['pointerup', 'pointercancel', 'change'].forEach((ev) => scrub.addEventListener(ev, scrubEnd));
 scrub.addEventListener('input', () => {
-  const lo = oldest(), hi = now(), t = lo + (scrub.value / 1000) * (hi - lo);
-  if (paused) pausedAt[sel] = t; else lags[sel] = Math.max(0, hi - t);
+  const lo = oldest(), hi = now(), i = scrubP ? pv.indexOf(scrubP) : sel;
+  if (i >= 0) anchor(i, clampT(lo + (scrub.value / 1000) * (hi - lo)));
 });
 setInterval(() => {
+  syncBar();
   if (!running && !ring.length) { $('scrubTxt').textContent = '—'; return; }
   const lo = oldest(), hi = now(), t = viewT(sel);
-  if (!scrubbing && document.activeElement !== scrub) scrub.value = Math.round(((t - lo) / Math.max(1, hi - lo)) * 1000);
-  const behind = Math.max(0, hi - t);
-  $('scrubTxt').textContent = (S.views > 1 ? LET[sel] + ' ' : '') + (behind < 0.5 ? 'Live' : `Forsinket ${Math.round(behind)} s`);
+  if (!scrubP && document.activeElement !== scrub) scrub.value = Math.round(((t - lo) / Math.max(1, hi - lo)) * 1000);
+  $('scrubTxt').textContent = (S.views > 1 ? LET[sel] + ' ' : '') + secTxt(Math.max(0, hi - t));
 }, 200);
 $('moreBtn').onclick = () => { const o = $('bar').classList.toggle('open'); $('moreBtn').setAttribute('aria-expanded', o); };
+// Bjælken og toppen skjules efter 8 s uden berøring. Et tryk på billedet henter dem IKKE frem: det ville flytte billedet under
+// fingeren midt i et dobbelttryk, og gymnasterne skal kun bruge billedets egne knapper. Træneren trykker på "Knapper" nederst til venstre.
 let calmT = null;
-function wake() {
-  document.body.classList.remove('calm');
+function wake() { document.body.classList.remove('calm'); calmArm(); }
+function calmArm() {
   clearTimeout(calmT);
   calmT = setTimeout(() => {
-    // skjul aldrig under pause, eller mens en dialog/et panel er åbent
-    const open = !$('player').hidden || !$('cmp').hidden || !$('ci').hidden || !$('gate').hidden || $('bar').classList.contains('open') || document.activeElement?.matches?.('input,select');
-    if (running && view === 'live' && !zoneMode && !paused && !open) document.body.classList.add('calm');
-    else if (running && view === 'live') wake();
+    // skjul aldrig, mens en finger er på billedet, eller mens en dialog/et panel er åbent
+    const open = drags.size || scrubP || !$('player').hidden || !$('cmp').hidden || !$('ci').hidden || !$('gate').hidden || $('bar').classList.contains('open') || document.activeElement?.matches?.('input,select');
+    if (running && view === 'live' && !zoneMode && !open) document.body.classList.add('calm');
+    else if (running && view === 'live') calmArm();
   }, 8000);
 }
-document.addEventListener('pointerdown', wake, true);
+document.addEventListener('pointerdown', calmArm, true);
+$('barBtn').onclick = wake;
 wake();
 
 // ---------- Fuld skærm ----------
-// Skjuler alle knapper (og browserens bjælker, hvor det er muligt). Et tryk viser "Afslut fuld skærm" i 3 s.
+// Skjuler alle knapper (og browserens bjælker, hvor det er muligt). Et tryk viser "Afslut" nederst til venstre i 3 s.
 let fsT = null;
 const fsCur = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 function fsShowExit() {
-  $('fsExit').classList.add('show');
-  clearTimeout(fsT); fsT = setTimeout(() => $('fsExit').classList.remove('show'), 3000);
+  showBtn($('fsExit'), true);
+  clearTimeout(fsT); fsT = setTimeout(() => showBtn($('fsExit'), false), 3000);
 }
 function fsOn() {
   if (needCam() || view !== 'live' || zoneMode) return;
@@ -631,12 +791,12 @@ function fsOn() {
   if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch {} }
   fsShowExit();
 }
-function fsOff() {
+function fsOff(keep) { // keep: lad knapperne være skjult, hvis de var det (dobbelttryk på billedet)
   if (!document.body.classList.contains('fs')) return;
   document.body.classList.remove('fs');
-  clearTimeout(fsT); $('fsExit').classList.remove('show');
+  clearTimeout(fsT); showBtn($('fsExit'), false);
   if (fsCur()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; try { const p = ex.call(document); if (p && p.catch) p.catch(() => {}); } catch {} }
-  wake();
+  if (keep) calmArm(); else wake();
 }
 $('fsBtn').onclick = fsOn;
 $('fsExit').onclick = (e) => { e.stopPropagation(); fsOff(); };
@@ -3355,7 +3515,7 @@ addEventListener('storage', (e) => {
   if (!ch.length) return;
   sanitizeS(); // samme kontrol som ved opstart (fx data fra en fane med en ældre version)
   try {
-    if (ch.some((k) => k === 'delays' || k === 'delay' || k === 'views')) { if (sel >= S.views) sel = 0; if (paused) lags = S.delays.slice(); else resetLags(); for (const b of $('layoutSeg').children) b.classList.toggle('on', +b.dataset.n === S.views); }
+    if (ch.some((k) => k === 'delays' || k === 'delay' || k === 'views')) { if (sel >= S.views) sel = 0; if (ch.includes('views')) resetLags(); for (const b of $('layoutSeg').children) b.classList.toggle('on', +b.dataset.n === S.views); }
     if (ch.some((k) => k === 'presets' || k === 'pi')) syncPresetUI();
     if (ch.some((k) => k === 'delay' || k === 'delays')) syncDelayUI();
     if (ch.includes('checkin')) { syncCiBtn(); ciRender(); }
@@ -3458,7 +3618,7 @@ function hpSeek(p, k) {
   try {
     if (!p.dec || p.dec.state === 'closed') {
       p.dec = new VideoDecoder({
-        output: (fr) => { p.q.push(fr); while (p.q.length > 12) p.q.shift().close(); },
+        output: (fr) => { p.q.push(fr); while (p.q.length > 12) { const x = p.q.shift(); p.lo = x.timestamp + 1; x.close(); } },
         error: (e) => { console.warn('afkoder', e); p.dec = null; p.next = -1; },
       });
       p.cfg = null;
@@ -3468,6 +3628,7 @@ function hpSeek(p, k) {
   for (const fr of p.q) fr.close();
   p.q = [];
   p.next = f.seq;
+  p.lo = Math.round(f.t * 1e6); // det ældste billede, afkoderen stadig kan nå uden at starte forfra
 }
 // Det billede, der skal vises i billede i ved tiden t (eller det seneste, hvis det rigtige ikke er klar endnu)
 function h264Frame(i, t) {
@@ -3479,7 +3640,7 @@ function h264Frame(i, t) {
   const curTs = p.cur ? p.cur.timestamp : -1;
   const broken = !p.dec || p.dec.state === 'closed' || p.next < base || p.next - base > ring.length;
   const ahead = tgt >= p.next + 45; // langt foran: hop i stedet for at afkode alt imellem
-  const behind = p.next >= 0 && tgt < p.next - 8 && tUs < curTs - 1000; // spolet tilbage
+  const behind = p.next >= 0 && tUs < p.lo; // spolet tilbage (også kun ét billede)
   if (broken || ahead || behind) {
     // mens en tilbagespoling stadig afkodes, ventes der, så hurtig træk ikke starter forfra hele tiden
     if (!broken && p.seekTs >= 0 && p.dec.decodeQueueSize > 0) return p.cur;
@@ -3490,8 +3651,10 @@ function h264Frame(i, t) {
     p.seekTs = tUs;
     if (!p.dec) return p.cur;
   }
+  if (p.seekTs > tUs) p.seekTs = tUs; // fingeren er trukket længere tilbage, mens der afkodes: det er nu dér, der skal landes
+  const lead = p.lead || 4;
   // fød afkoderen et par billeder foran det, der skal vises
-  while (p.next <= tgt + 4 && p.next - base < ring.length && p.dec.decodeQueueSize < 10) {
+  while (p.next <= tgt + lead && p.next - base < ring.length && p.dec.decodeQueueSize < 10) {
     const f = ring[p.next - base];
     try { p.dec.decode(new EncodedVideoChunk({ type: f.key ? 'key' : 'delta', timestamp: Math.round(f.t * 1e6), data: f.data })); }
     catch (e) { console.warn(e); p.next = -1; return p.cur; }
@@ -3504,9 +3667,12 @@ function h264Frame(i, t) {
     const fr = p.q[pick];
     for (let k = 0; k < pick; k++) p.q[k].close();
     p.q.splice(0, pick + 1);
-    if (p.seekTs >= 0 && fr.timestamp < p.seekTs - 2000) fr.close(); // mellembilleder efter et hop vises ikke
-    else { if (p.cur) p.cur.close(); p.cur = fr; p.seekTs = -1; }
+    // efter et hop vises mellembilleder kun, hvis de er langt nærmere målet end det, der står nu (så billedet følger et hurtigt træk)
+    if (p.seekTs >= 0 && fr.timestamp < p.seekTs - 2000 && !(p.cur && Math.abs(fr.timestamp - tUs) < Math.abs(curTs - tUs) / 2)) { p.lo = fr.timestamp + 1; fr.close(); }
+    else { if (p.cur) p.cur.close(); p.cur = fr; p.lo = fr.timestamp; if (fr.timestamp >= p.seekTs - 2000) p.seekTs = -1; }
   }
+  // nogle videochips holder billeder tilbage, til de har fået flere: står vi stille uden at nå målet, så fød lidt længere frem
+  if ((!p.cur || p.cur.timestamp !== tUs) && !p.q.length && !p.dec.decodeQueueSize && p.next > tgt + lead) { if ((p.stall = (p.stall || 0) + 1) > 8) { p.stall = 0; p.lead = Math.min(14, lead + 2); } } else p.stall = 0;
   return p.cur;
 }
 
@@ -3554,5 +3720,5 @@ async function thumb264(ch, upto) {
 }
 
 // til test
-window.__springklip = { tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, st: () => ({ ENG, ring, vs, H, HP, lags, S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+window.__springklip = { tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }

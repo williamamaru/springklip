@@ -114,7 +114,33 @@ main{min-height:0;overflow:hidden;position:relative}
 .stage{position:relative;background:var(--stage);min-height:0}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #screen{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:1}
-.startbox,.zonehelp,.drag{z-index:3}
+/* ingen rulning, zoom eller tekstmarkering, når der trykkes og trækkes i billederne */
+.stage{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.startbox{touch-action:auto}
+.startbox,.zonehelp{z-index:3}
+/* tekst og knapper i hvert billede: pladsen sættes af pvLayout i app.js, kun knapperne tager imod tryk */
+.pv{position:absolute;z-index:2;overflow:hidden;pointer-events:none}
+.pvF{position:absolute;border:2px solid var(--acc)}
+/* ingen boks: hvid/orange tekst med mørk kant kan læses på både sort og lyst billede */
+.pvT{position:absolute;max-width:calc(100% - 20px);display:flex;align-items:center;gap:7px;color:#fff;font-size:19px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:pre-wrap;
+  text-shadow:1.5px 0 #000,-1.5px 0 #000,0 1.5px #000,0 -1.5px #000,1.1px 1.1px #000,-1.1px 1.1px #000,1.1px -1.1px #000,-1.1px -1.1px #000,0 0 5px rgb(0 0 0 / .9)}
+.pvT svg{display:none;flex:none;width:13px;height:15px;fill:currentColor;stroke:#000;stroke-width:1.3;overflow:visible}
+.pvT.pau svg{display:block}
+.pvT.dev{color:var(--acc-hi)}
+.pvT.lg{font-size:24px}
+.pvT.drag{font-size:30px}
+.pvR{position:absolute;left:0;right:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:0 6px}
+.pv button{touch-action:none;min-width:52px;height:46px;padding:0 10px;background:rgb(20 24 28 / .74);border-color:rgb(255 255 255 / .28);color:#fff;font-size:var(--fs-l);font-weight:700}
+@media (hover:hover){.pv button:hover{background:rgb(46 53 62 / .9)}}
+.pv button[aria-pressed=true],.pv button[aria-pressed=true]:hover{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.pvR button[data-n]{font-size:var(--fs-s);padding:0 14px}
+.pvR button.no{visibility:hidden} /* pladsen holdes, så de andre knapper ikke flytter sig under fingeren */
+.pv.slim .pvR{gap:3px;padding:0 2px}
+.pv.slim button{min-width:44px;padding:0 6px}
+.pv button.pvAll{position:absolute;right:10px;top:10px;font-size:var(--fs-m);padding:0 14px}
+.pvR,.pvAll,#fsExit{opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+.pvR.show,.pvAll.show,#fsExit.show{opacity:1;visibility:visible}
+.pvR.armed button,.pvAll.armed,#fsExit.armed{pointer-events:auto}
 /* meddelelse: ligger i body over alle sider, afspiller og dialoger (z-index over .modal og opdateringsknappen).
    Grafitgrå flade med orange kant – læsbar på afstand over video, ingen blur. Tager ikke imod tryk. */
 .toast{position:fixed;top:calc(env(safe-area-inset-top) + 68px);right:var(--s3);z-index:40;max-width:min(60%,520px);padding:10px var(--s4);border-radius:var(--r-ctl);
@@ -123,8 +149,6 @@ main{min-height:0;overflow:hidden;position:relative}
 /* under holdomgang tegnes et rødt mærke øverst i live-billedet: læg meddelelser under det */
 body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-inset-top) + 112px)}
 @keyframes in{from{opacity:0;transform:translateY(-4px)}}
-.drag{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgb(0 0 0 / .82);color:#fff;border-radius:var(--r-box);padding:var(--s3) var(--s5);font-size:var(--fs-xxl);font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none;z-index:2;text-align:center}
-.drag small{display:block;font-size:var(--fs-xs);font-weight:500;color:var(--muted)}
 .startbox{position:absolute;inset:0;display:grid;place-items:center;padding:var(--s5);background:var(--bg);overflow:auto}
 .startbox .card{max-width:500px;display:grid;gap:var(--s3);padding:var(--s6);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
 .startbox h1{margin:0;font-size:var(--fs-xxl)}
@@ -158,6 +182,7 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 .bar label small{font-weight:500}
 .bar button:has(small){flex-direction:column;gap:0;line-height:1.15}
 #delayLbl{line-height:1.2;text-align:right}
+#pause{min-width:112px}
 .scrubg{flex:1 1 100%;gap:var(--s3)}
 #scrub{height:36px}
 #scrub{flex:1}
@@ -185,15 +210,16 @@ body.gymnast header{min-height:52px;padding-bottom:var(--s1)}
 #mineOut{background:var(--raise);border-color:var(--line);color:var(--ink)}
 body.calm{grid-template-rows:minmax(0,1fr)}
 body.calm header,body.calm .bar{display:none}
-/* når knapperne er skjult: lille pille nederst, så man ved at de kan hentes frem */
-.calmHint{display:none;position:absolute;left:50%;bottom:var(--s3);transform:translateX(-50%);z-index:2;padding:6px var(--s4);border-radius:999px;
-  background:rgb(0 0 0 / .6);border:1px solid var(--line-2);color:var(--ink-2);font-size:var(--fs-s);font-weight:600;pointer-events:none;white-space:nowrap}
-body.calm .calmHint{display:block}
-/* fuld skærm: kun billedet; et tryk viser en lille Afslut-knap i 3 s */
+/* bjælken er skjult: en knap nederst til venstre henter den frem. Samme plads bruges til Afslut i fuld skærm */
+.stage button.stageBtn{position:absolute;left:8px;bottom:8px;z-index:3;height:44px;padding:0 12px 0 10px;touch-action:none;background:rgb(20 24 28 / .74);border-color:rgb(255 255 255 / .28);color:#fff}
+#barBtn{display:none}
+body.calm #barBtn{display:inline-flex}
+/* fuld skærm: kun billedet; et tryk viser Afslut i 3 s */
 body.fs{grid-template-rows:minmax(0,1fr)}
-body.fs header,body.fs .bar,body.fs .calmHint{display:none}
-#fsExit{display:none;position:absolute;top:var(--s3);right:var(--s3);z-index:3;background:rgb(0 0 0 / .6);border-color:var(--line-2);color:var(--ink)}
-body.fs #fsExit.show{display:inline-flex}
+body.fs header,body.fs .bar,body.fs #barBtn{display:none}
+#fsExit{display:none;pointer-events:none}
+body.fs #fsExit{display:inline-flex}
+@media (max-width:700px),(max-height:480px){.stage button.stageBtn{width:44px;padding:0}.stageBtn span{display:none}}
 
 /* ---------- sider: Klip, Mine spring, Opsætning ---------- */
 .wrap{max-width:1100px;margin:0 auto;padding:var(--s5) var(--s5) var(--s6)}
@@ -422,6 +448,8 @@ button.asN.team b{font-size:var(--fs-m)}
   #delayIn{width:64px}
   .bar>.grp:nth-of-type(5){flex:1 1 100%}
   .bar>.grp:nth-of-type(5)>button{flex:1 1 0;padding:0 var(--s2)}
+  #pause{min-width:0}
+  #back5,#fwd5{white-space:nowrap;gap:4px}
   .mob{display:inline-flex}
   .fsTxt{display:none}
   .bar>.grp:nth-of-type(5)>#fsBtn{flex:0 0 var(--hit)}
@@ -484,9 +512,9 @@ button.asN.team b{font-size:var(--fs-m)}
     <div class="stage" id="stage">
       <video id="cam" playsinline muted autoplay></video>
       <canvas id="screen"></canvas>
-      <div class="drag" id="dragBox" hidden></div>
-      <div class="calmHint" id="calmHint" aria-hidden="true">Tryk for knapper</div>
-      <button id="fsExit" class="ghost">Afslut fuld skærm</button>
+      <div id="pvs"></div>
+      <button id="barBtn" class="stageBtn" aria-label="Vis knapperne nederst"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg><span>Knapper</span></button>
+      <button id="fsExit" class="stageBtn" aria-label="Afslut fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span>Afslut</span></button>
       <div class="zonehelp" id="zoneHelp" hidden>
         <div class="zhead">
           <div class="zgrip" id="zoneGrip" role="button" aria-label="Flyt boksen: træk"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="18" r="1.6"/></g></svg>Træk her for at flytte boksen</div>
@@ -504,7 +532,8 @@ button.asN.team b{font-size:var(--fs-m)}
         <div class="card">
           <h1>Klar til træning</h1>
           <p>Sæt iPad'en på stativet med kameraet mod landingen. Start kameraet, og vælg 1, 2 eller 4 billeder med hver sin forsinkelse. Tryk på et billede for at vælge det, og ret dets forsinkelse nederst.</p>
-          <p class="note">Når der ikke bliver rørt ved skærmen i 8 sekunder, skjuler knapperne sig (ikke under pause). Tryk på skærmen for at få dem frem igen.</p>
+          <p><b>Tryk</b> på et billede: pause og afspil.<br><b>Træk</b> til siden: spol. Til venstre er tilbage.<br><b>Dobbelttryk</b>: stort billede, og tilbage igen.</p>
+          <p class="note">Når der ikke bliver rørt ved skærmen i 8 sekunder, skjuler bjælken sig. Tryk på Knapper nederst til venstre for at få den frem igen.</p>
           <button class="acc" id="startCam">Start kamera</button>
           <p id="camErr" class="err"></p>
           <p class="note">Det forsinkede billede gemmes ikke. Klip af springene sendes til skyen, når en træner er logget ind: trænerne ser alle klip, hver gymnast ser sine egne med sin kode, og holdomgange kan hele holdet se. Klippene slettes automatisk efter <span id="keepNote">10</span> dage.</p>
@@ -513,7 +542,7 @@ button.asN.team b{font-size:var(--fs-m)}
     </div>
     <div class="bar" id="bar">
       <div class="grp scrubg">
-        <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Spol i optagelsen">
+        <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Spol i det valgte billede">
         <span id="scrubTxt">Live</span>
       </div>
       <div class="grp">
@@ -533,9 +562,9 @@ button.asN.team b{font-size:var(--fs-m)}
       </div>
       <div class="grp">
         <button id="back5" aria-label="5 sekunder tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>5 s</button>
-        <button id="pause">Pause</button>
+        <button id="pause">Pause alle</button>
         <button id="fwd5" aria-label="5 sekunder frem">5 s<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
-        <button id="toDelay" class="ghost">Tilbage til forsinkelse</button>
+        <button id="toDelay" class="ghost">Nulstil alle</button>
         <button id="fsBtn" class="ghost" aria-label="Fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="fsTxt">Fuld skærm</span></button>
         <button id="moreBtn" class="ghost mob" aria-expanded="false">Mere</button>
       </div>
