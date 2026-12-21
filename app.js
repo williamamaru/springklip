@@ -1852,6 +1852,7 @@ let clipPool = []; // klippene i den liste, afspilleren er åbnet fra (til "Samm
 
 // ---------- Afspiller ----------
 const plV = $('plVideo'), plC = $('plCanvas');
+let plMarkUpd = () => {};
 let plUrl = null, plTimer = null, plRate = 1, plClip = null, plLoop = true, plCoach = false;
 let plList = []; // klippene i den viste/filtrerede liste: til Næste/Forrige i afspilleren
 const plName = (c) => (view === 'mine' && mineData?.name && c.g === mineG ? mineData.name : gName(c.g));
@@ -1879,7 +1880,7 @@ async function plGo(d) {
   if (i < 0 || !t) return;
   plOpen(t);
 }
-function plClose() { $('player').hidden = true; if (ma.on) { ma.on = false; maShow(); } if (ma.dirty && view === 'mine' && mineG) renderMine(); ma.dirty = false; plV.pause(); clearTimeout(plTimer); drawReset(false); undoBar(); }
+function plClose() { $('player').hidden = true; maEnd(); plV.pause(); clearTimeout(plTimer); drawReset(false); undoBar(); }
 // Træner: slet med ét tryk (Fortryd i bjælken) og gå straks til næste klip i listen
 $('plDel').onclick = () => {
   const c = plClip; if (!c || !c.id) return;
@@ -1970,7 +1971,7 @@ $('plPrev').onclick = async () => {
   if (!p) { toast('Ingen tidligere spring fra samme gymnast'); return; }
   const full = p.url || p.blob ? p : await getAny(p.id);
   if (!full || !(full.url || full.blob)) { toast('Det forrige klip kan ikke sammenlignes'); return; }
-  $('player').hidden = true; plV.pause(); clearTimeout(plTimer); drawReset(false);
+  $('player').hidden = true; plV.pause(); clearTimeout(plTimer); drawReset(false); maEnd();
   openCompare(full, c);
 };
 $('plSlow').onclick = () => plSetRate(plRate === 1 ? 0.4 : 1); // skjult, men beholdt (gammel 0,4-knap)
@@ -1986,7 +1987,7 @@ $('plNextClip').onclick = () => plGo(1);
 (() => {
   const t = $('plTap'); let d = null;
   const mark = $('plMark');
-  const syncMark = () => { mark.hidden = !plV.paused || dw.on || plV.hidden; };
+  const syncMark = plMarkUpd = () => { mark.hidden = !plV.paused || dw.on || ma.on || plV.hidden; };
   ['play', 'pause', 'ended', 'loadeddata', 'emptied'].forEach((e) => plV.addEventListener(e, syncMark));
   t.onpointerdown = (e) => { d = { x: e.clientX, y: e.clientY, t: Date.now() }; };
   t.onpointercancel = () => { d = null; };
@@ -2795,6 +2796,7 @@ function softDel(clips, onUndo) {
 }
 // kort i Klip-listen: slettede bliver stående som "Slettet" (med Fortryd), så listen ikke hopper
 function clipMarks() {
+  ovUpd();
   document.querySelectorAll('#clipsWrap .clip[data-id]').forEach((el) => {
     const id = el.dataset.id, pend = delPend.has(id), gone = pend || delDone.has(id);
     el.classList.toggle('gone', gone);
@@ -2816,6 +2818,7 @@ function cardUpd(id, g) {
   const who = el.querySelector('.who'); if (who) { who.classList.toggle('unk', !g); who.textContent = g ? gName(g) : 'Ukendt'; }
   const s = el.querySelector('select[data-g]'); if (s) s.value = String(g || 0);
   const c = clipPool.find((x) => x.id === id); if (c) c.g = g;
+  ovUpd();
 }
 const gOpts = (sel) => `<option value="0"${!sel ? ' selected' : ''}>Ukendt</option><option value="${TEAM}"${sel === TEAM ? ' selected' : ''}>Holdet (alle kan se)</option>` + S.roster.map((g) => `<option value="${g.n}"${g.n === sel ? ' selected' : ''}>${esc(gName(g.n))}</option>`).join('');
 
@@ -2873,7 +2876,7 @@ async function renderClips() {
           <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
           <button class="bad ghost" data-del="${esc(c.id)}">Slet</button></div></div>`;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
-  w.innerHTML = `<div class="row"><h2 style="flex:1">Klip</h2>
+  w.innerHTML = `<div class="row"><h2 style="flex:1 0 auto">Klip</h2>
       <button id="assignBtn" class="acc"${unkN ? '' : ' disabled'}>Tildel ukendte${selT ? ' fra ' + esc(trainName(selT.at)) : ''} (${unkN})</button>
       <button id="unkBtn" class="${onlyUnk ? 'on' : ''}">Kun ukendte</button>
       <button id="selBtn" class="${selMode ? 'on' : ''}"${shown.length ? '' : ' disabled'}>Vælg flere</button>
@@ -2881,7 +2884,7 @@ async function renderClips() {
       <button id="ovBtn" class="${clipsF.ov ? 'on' : ''}" aria-pressed="${!!clipsF.ov}"${selT ? '' : ' disabled'}>Overblik</button>
       <button id="lockBtn" class="ghost">Lås</button></div>
     ${list.length ? `<div class="trains" id="trains" role="group" aria-label="Træning">${chip('all', 'Alle', list.length, unkAll)}${trains.map((t) => chip(t.k, trainName(t.at, true), t.n, t.u)).join('')}</div>` : ''}
-    ${clipsF.ov && selT ? overview(list.filter((c) => dayNum(c.at) === sel)) : ''}
+    <div id="ovBox"></div>
     <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select>
       <span class="muted">${shown.length} ${clipsF.g !== 'all' || onlyUnk ? `af ${selT ? selT.n : list.length} ` : ''}klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}</span></div>
     <p class="muted">${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ' <b style="color:var(--ink)">Tryk på klippene for at vælge dem.</b>' : ''}</p>
@@ -2900,7 +2903,7 @@ async function renderClips() {
   $('fG').onchange = (e) => { clipsF.g = e.target.value; renderClips(); };
   if ($('assignBtn')) $('assignBtn').onclick = () => { selMode = false; selIds.clear(); clipsF.day = sel; renderAssign(0); };
   $('ovBtn').onclick = () => { clipsF.ov = !clipsF.ov; renderClips(); };
-  w.querySelectorAll('[data-ovg]').forEach((b) => (b.onclick = () => { clipsF.g = b.dataset.ovg; renderClips(); }));
+  $('ovBox').onclick = (e) => { const b = e.target.closest('[data-ovg]'); if (b) { clipsF.g = b.dataset.ovg; renderClips(); } };
   $('lockBtn').onclick = () => lockTrainer(true);
   $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
   $('selBtn').onclick = () => { selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
@@ -3170,7 +3173,7 @@ async function asShow(i) {
   let u = null;
   if (full?.blob) u = asUrl = URL.createObjectURL(full.blob);
   else if (full?.url) { u = await remoteBlobUrl(full); if (tok !== asTok) return; }
-  if (S.toj) { if (u) tjShow(c, tok, u); else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen'); }
+  if (S.toj) { if (u) tjShow(c, tok); else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen'); }
   if (!u) { v.hidden = true; img.src = safeThumb(c.thumb); img.hidden = !img.getAttribute('src'); ld.hidden = !!img.getAttribute('src'); ld.textContent = 'Kun et stillbillede'; return; }
   v.src = u; asSpeedUpd(); v.play().catch(() => {});
   // hent kun det næste skyklip i forvejen, så bladring føles øjeblikkelig
@@ -3906,7 +3909,7 @@ let maal = {};
 function maLoad() {
   try {
     const o = JSON.parse(localStorage.getItem(MA_KEY) || '{}'); maal = {};
-    if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (v && isFinite(v.a) && isFinite(v.b) && v.b > v.a && v.w > Date.now() - MA_KEEP) maal[k] = { a: +v.a, b: +v.b, w: +v.w };
+    if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (v && isFinite(v.a) && isFinite(v.b) && v.a >= 0 && v.b > v.a && v.b - v.a < 10 && v.w > Date.now() - MA_KEEP) maal[k] = { a: +v.a, b: +v.b, w: +v.w };
   } catch { maal = {}; }
 }
 maLoad();
@@ -3917,12 +3920,25 @@ const maTxt = (x) => `${x.toFixed(2).replace('.', ',')} s`;
 // Højde over afsætspunktet ved lige lang tid op og ned. Lander man højere eller lavere end afsættet, passer den ikke.
 const maHeight = (x) => (9.82 * x * x) / 8;
 const maBadge = (id) => (maOf(id) ? `<span class="tag">Luftid ${maTxt(maOf(id))}</span>` : '');
-const ma = { on: false, a: null, b: null, t: 0, dirty: false };
-if (plV.requestVideoFrameCallback) { const f = (_, m) => { ma.t = m.mediaTime; plV.requestVideoFrameCallback(f); }; plV.requestVideoFrameCallback(f); }
-const maNow = () => (plV.requestVideoFrameCallback && Math.abs(ma.t - plV.currentTime) < 0.1 ? ma.t : plV.currentTime);
+// want: billedet, der er bedt om med ‹ ›, men måske ikke vist endnu. ok: t er tiden på det billede, der faktisk vises. fr: tid pr. billede.
+const ma = { on: false, a: null, b: null, t: 0, ok: false, want: null, fr: 1 / 30, p: null, dirty: false };
+plV.addEventListener('seeking', () => { ma.ok = false; ma.p = null; });
+plV.addEventListener('play', () => { ma.want = null; });
+$('plSeek').addEventListener('input', () => { ma.want = null; });
+if (plV.requestVideoFrameCallback) {
+  const f = (_, m) => {
+    if (!plV.seeking) { ma.t = m.mediaTime; ma.ok = true; }
+    // 30 eller 60 billeder i sekundet: måles, mens klippet spiller
+    if (ma.p && !plV.paused) { const n = m.presentedFrames - ma.p.n, d = (m.mediaTime - ma.p.t) / n; if (n > 0 && d > 0.012 && d < 0.024) ma.fr = 1 / 60; }
+    ma.p = { t: m.mediaTime, n: m.presentedFrames };
+    plV.requestVideoFrameCallback(f);
+  };
+  plV.requestVideoFrameCallback(f);
+}
+const maNow = () => (ma.want != null && Math.abs(plV.currentTime - ma.want - 0.002) < ma.fr * 0.9 ? ma.want : ma.ok && Math.abs(ma.t - plV.currentTime) < 0.1 ? ma.t : plV.currentTime);
 function maShow() {
   $('maBtn').classList.toggle('on', ma.on); $('maBtn').setAttribute('aria-pressed', ma.on);
-  $('maBar').hidden = !ma.on; if (!ma.on) return;
+  $('maBar').hidden = !ma.on; $('player').classList.toggle('maOn', ma.on); plMarkUpd(); if (!ma.on) return;
   $('maA').classList.toggle('on', ma.a != null); $('maB').classList.toggle('on', ma.b != null);
   const x = ma.a != null && ma.b != null ? ma.b - ma.a : 0;
   $('maOut').textContent = x > 0 ? `Luftid ${maTxt(x)} · ca. ${maHeight(x).toFixed(1).replace('.', ',')} m op, hvis afsæt og landing er lige høje`
@@ -3931,15 +3947,21 @@ function maShow() {
   $('maClr').disabled = ma.a == null && ma.b == null;
 }
 function maReset() { // nyt klip: hent en tidligere måling, og lad panelet stå åbent, hvis det var det
+  ma.want = null; ma.ok = false; ma.p = null; ma.fr = 1 / 30;
   const m = plClip && maal[plClip.id]; ma.a = m ? m.a : null; ma.b = m ? m.b : null;
   $('maBtn').hidden = !(plClip && (plClip.blob || plClip.url));
   if ($('maBtn').hidden) ma.on = false;
   maShow();
 }
+function maEnd() { // afspilleren lukkes: luk panelet, og vis nye målinger i listen bagved
+  const d = ma.dirty; ma.dirty = false; ma.on = false; maShow();
+  if (d && view === 'mine' && mineG) renderMine(); else if (d) ovUpd();
+}
 function maStep(d) {
   plV.pause();
   const end = isFinite(plV.duration) ? plV.duration : 0;
-  plV.currentTime = Math.max(0, Math.min(end - 0.001, maNow() + d / 30 + 0.002));
+  ma.want = Math.max(0, Math.min(end - ma.fr, maNow() + d * ma.fr)); // flere hurtige tryk lægges sammen, også før billedet er vist
+  plV.currentTime = ma.want + 0.002;
 }
 function maSet(k) {
   if (!plClip) return;
@@ -3955,7 +3977,7 @@ $('maClr').onclick = () => { ma.a = ma.b = null; if (plClip) delete maal[plClip.
 // ---------- Overblik over en træning (træner) ----------
 const median = (l) => { if (!l.length) return 0; const a = [...l].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const ovTile = (v, l) => `<div class="ovT"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`;
-const ovMin = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}.${String(s % 60).padStart(2, '0')} min`; };
+const ovMin = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : s >= 3600 ? `${Math.floor(s / 3600)} t ${Math.floor(s / 60) % 60} min` : `${Math.floor(s / 60)}.${String(s % 60).padStart(2, '0')} min`; };
 function overview(clips) {
   const l = clips.filter((c) => c.g !== TEAM).sort((a, b) => a.at - b.at);
   if (!l.length) return '<div class="sec ov"><p class="muted">Ingen spring at vise i denne træning.</p></div>';
@@ -3963,14 +3985,19 @@ function overview(clips) {
   for (const c of l) if (c.g > 0) { const m = by.get(c.g) || []; m.push(c); by.set(c.g, m); }
   // pauser over 20 min er fx et redskabsskift og tæller ikke med
   const rows = [...by].map(([g, m]) => ({ g, n: m.length, gap: median(m.slice(1).map((c, i) => c.at - m[i].at).filter((x) => x < 12e5)), air: m.map((c) => maOf(c.id)).filter(Boolean) })).sort((a, b) => b.n - a.n || a.g - b.g);
-  const unk = l.filter((c) => !c.g).length, t0 = Math.floor(l[0].at / 3e5) * 3e5, nb = Math.min(72, Math.floor((l[l.length - 1].at - t0) / 3e5) + 1), bins = new Array(nb).fill(0);
-  for (const c of l) bins[Math.min(nb - 1, Math.floor((c.at - t0) / 3e5))]++;
+  const unk = l.filter((c) => !c.g).length, bm = [5, 15, 30, 60].find((m) => l[l.length - 1].at - l[0].at < m * 6e4 * 40) || 60, bw = bm * 6e4, t0 = Math.floor(l[0].at / bw) * bw, nb = Math.floor((l[l.length - 1].at - t0) / bw) + 1, bins = new Array(nb).fill(0);
+  for (const c of l) bins[Math.min(nb - 1, Math.floor((c.at - t0) / bw))]++;
   const top = Math.max(...bins), mx = Math.max(1, ...rows.map((x) => x.n));
   return `<div class="sec ov"><div class="ovTs">${ovTile(l.length, 'spring')}${ovTile(rows.length, 'gymnaster med navn')}${ovTile(unk, 'uden navn')}${ovTile(ovMin(l[l.length - 1].at - l[0].at), 'fra første til sidste')}</div>
-    <div><h3>Spring pr. 5 minutter</h3><div class="ovBars" role="img" aria-label="Spring pr. 5 minutter, flest ${top}">${bins.map((n, i) => `<i style="height:${Math.round((n / top) * 100)}%" title="kl. ${esc(clockOf(t0 + i * 3e5))}: ${n}"></i>`).join('')}</div>
-    <div class="ends"><span>${esc(clockOf(t0))}</span><span>flest: ${top}</span><span>${esc(clockOf(t0 + nb * 3e5))}</span></div></div>
+    <div><h3>Spring pr. ${bm} minutter</h3><div class="ovBars" role="img" aria-label="Spring pr. ${bm} minutter, flest ${top}">${bins.map((n, i) => `<i style="height:${Math.round((n / top) * 100)}%" title="kl. ${esc(clockOf(t0 + i * bw))}: ${n}"></i>`).join('')}</div>
+    <div class="ends"><span>${esc(clockOf(t0))}</span><span>flest: ${top}</span><span>${esc(clockOf(t0 + nb * bw))}</span></div></div>
     ${rows.length ? `<table><thead><tr><th>Gymnast</th><th>Spring</th><th>Pause</th><th>Luftid</th></tr></thead><tbody>${rows.map((x) => `<tr><td><button class="ghost" data-ovg="${x.g}">${esc(gName(x.g))}</button></td><td><span class="ovN"><b>${x.n}</b><i style="width:${Math.round((x.n / mx) * 60)}px"></i></span></td><td>${x.gap ? ovMin(x.gap) : '–'}</td><td>${x.air.length ? `${maTxt(x.air.reduce((a, b) => a + b, 0) / x.air.length)} <small class="muted">(${x.air.length})</small>` : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
     <p class="muted">Pause er den typiske tid mellem gymnastens spring. Luftid er gennemsnittet af de spring, der er målt på denne enhed med Analyse i afspilleren.${unk ? ` ${unk} spring uden navn mangler i tabellen.` : ''}</p></div>`;
+}
+// skrives også om, når et klip får navn, slettes eller måles, uden at listen bygges om
+function ovUpd() {
+  const el = $('ovBox'); if (!el) return;
+  el.innerHTML = clipsF.ov && clipsSel !== 'all' ? overview(clipPool.filter((c) => dayNum(c.at) === clipsSel && !delPend.has(c.id) && !delDone.has(c.id))) : '';
 }
 // Gymnastens eget overblik i Mine spring
 function mineOverview(list) {
@@ -4038,7 +4065,7 @@ function tjFeature(fr, nRun) { // fr: billeder (rgba), de første nRun er tillø
   for (const a of v) { const m = a.reduce((x, y) => x + y, 0); if (m) for (let i = 0; i < a.length; i++) a[i] /= m; }
   return { v, dir: Math.sign(top.s) };
 }
-async function tjRead(url) {
+async function tjRead(url, stop) {
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
   const ev = (name) => new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('video')), 4000); v.addEventListener(name, () => { clearTimeout(to); res(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(to); rej(new Error('video')); }, { once: true }); });
   try {
@@ -4046,16 +4073,30 @@ async function tjRead(url) {
     const d = v.duration; if (!isFinite(d) || d < 2) return null;
     const run = Array.from({ length: 14 }, (_, i) => 0.05 + i * 0.13).filter((x) => x < d - 0.1), rest = Array.from({ length: 11 }, (_, i) => 1.95 + ((d - 2.05) * i) / 10).filter((x) => x > 1.9 && x < d);
     const cv = document.createElement('canvas'); cv.width = TJ.w; cv.height = TJ.h; const x = cv.getContext('2d', { willReadFrequently: true }), fr = [];
-    for (const t of [...run, ...rest]) { const s = ev('seeked'); v.currentTime = t; await s; x.drawImage(v, 0, 0, TJ.w, TJ.h); fr.push(x.getImageData(0, 0, TJ.w, TJ.h).data); }
+    for (const t of [...run, ...rest]) { if (stop && stop()) return null; const s = ev('seeked'); v.currentTime = t; await s; x.drawImage(v, 0, 0, TJ.w, TJ.h); fr.push(x.getImageData(0, 0, TJ.w, TJ.h).data); }
     return tjFeature(fr, run.length);
   } finally { v.removeAttribute('src'); v.load(); }
 }
-let tjEra = 0; // stiger, når farverne slettes: en måling, der stadig kører, må ikke gemmes bagefter
-function tjClear() { tjMem.clear(); tjPend.clear(); tjEra++; }
-function tjGet(id, url) {
+let tjEra = 0; // stiger, når farverne slettes: en måling, der stadig kører, stopper og gemmes ikke
+let tjBusy = false, tjQ = []; // én måling ad gangen, nyeste først: iPad'en har kun få videoafkodere
+function tjClear() { tjMem.clear(); tjPend.clear(); tjQ.splice(0).forEach((j) => j.res(null)); tjEra++; }
+function tjGet(id) {
   if (tjMem.has(id)) return Promise.resolve(tjMem.get(id));
-  if (!tjPend.has(id)) { const era = tjEra; tjPend.set(id, tjRead(url).catch(() => null).then((f) => { if (era === tjEra) { tjMem.set(id, f); tjPend.delete(id); } return f; })); }
+  if (!tjPend.has(id)) tjPend.set(id, new Promise((res) => { tjQ.push({ id, res }); if (tjQ.length > 12) { const j = tjQ.shift(); tjPend.delete(j.id); j.res(null); } tjRun(); }));
+  else { const k = tjQ.findIndex((j) => j.id === id); if (k >= 0) tjQ.push(tjQ.splice(k, 1)[0]); }
   return tjPend.get(id);
+}
+async function tjRun() {
+  if (tjBusy) return;
+  tjBusy = true;
+  while (tjQ.length) {
+    const j = tjQ.pop(), era = tjEra; let f = null, u = null;
+    try { const c = await getAny(j.id), bl = c && (await plBlobFor(c)); if (bl && era === tjEra) { u = URL.createObjectURL(bl); f = await tjRead(u, () => era !== tjEra); } } catch { f = null; }
+    if (u) URL.revokeObjectURL(u);
+    if (era === tjEra) { tjMem.set(j.id, f); tjPend.delete(j.id); } else f = null;
+    j.res(f);
+  }
+  tjBusy = false;
 }
 const tjSim = (a, b) => { let s = 0; for (let k = 0; k < 4; k++) for (let i = 0; i < TJ.bins; i++) s += Math.min(a.v[k][i], b.v[k][i]); return s / 4; };
 // tøj + rækkefølge. order: [[g, point]] fra asScores. Kun gymnaster, hvis tøj er målt i dag, kan få point for tøj.
@@ -4069,8 +4110,8 @@ function tjRank(c, f, order) {
   return sc.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
 }
 // Forslagene skrives én gang pr. klip, så navnene ikke flytter sig under fingeren. Ventes der for længe, vises rækkefølgen alene.
-async function tjShow(c, tok, url) {
-  const f = await Promise.race([tjGet(c.id, url), sleep(3500).then(() => null)]);
+async function tjShow(c, tok) {
+  const f = await Promise.race([tjGet(c.id), sleep(3500).then(() => null)]);
   if (tok !== asTok || !$('asSug')) return;
   const l = f && tjRank(c, f, asScores(c));
   asSugShow(l || asSuggest(c), c, l && l.length ? 'ud fra tøj og rækkefølge' : 'ud fra rækkefølgen');

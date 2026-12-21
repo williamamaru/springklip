@@ -276,6 +276,7 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .ovN{display:flex;align-items:center;gap:var(--s2)}.ovN b{min-width:2ch;text-align:right}.ovN i{height:8px;background:var(--acc);border-radius:2px}
 .ov td .ghost{padding:0 var(--s2);text-align:left}
 #maOut{flex:1 1 220px}
+@media (max-height:500px){#player.maOn .ctl:not(#plBar):not(#maBar){display:none}#player.maOn #maBar{flex-wrap:nowrap}#player.maOn #maOut{flex:1 1 0;min-width:0}}
 .sec{display:grid;gap:var(--s3);padding:var(--s5);margin-bottom:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
 .sec h3{margin:0;font-size:var(--fs-l)}
 .sec p{margin:0;font-size:var(--fs-s);max-width:72ch}
@@ -618,6 +619,7 @@ button.asN.team b{font-size:var(--fs-m)}
     <button id="plPlay" aria-label="Pause"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
     <input id="plSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Spol i klippet">
     <span id="plTime" class="muted">0,0 / 0,0 s</span>
+    <button id="maBtn" aria-pressed="false">Analyse</button>
   </div>
   <div class="ctl">
     <div id="plNav" hidden><button id="plPrevClip" aria-label="Forrige klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span id="plPos" class="muted"></span><button id="plNextClip" aria-label="Næste klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -625,7 +627,6 @@ button.asN.team b{font-size:var(--fs-m)}
     <button id="plLoopBtn" class="on" aria-pressed="true">Loop</button>
     <button id="plSlow" hidden>Slowmotion</button>
     <button id="plReplay">Afspil igen</button>
-    <button id="maBtn" aria-pressed="false">Analyse</button>
     <button id="plPrev" hidden>Sammenlign med forrige</button>
     <a id="plSave" download hidden><button>Gem video</button></a>
     <select id="plG" aria-label="Gymnast" hidden></select>
