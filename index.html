@@ -267,6 +267,15 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .clip .meta button.ghost{justify-self:start;padding:0 var(--s2);margin-left:calc(-1 * var(--s2))}
 .empty{padding:var(--s6) var(--s5);margin-top:var(--s4);border:1px dashed var(--line-2);border-radius:var(--r-box);color:var(--ink-2);text-align:center;font-size:var(--fs-m)}
 /* opsætning */
+.ov{margin-top:var(--s4)}
+.ovTs{display:flex;flex-wrap:wrap;gap:var(--s3) var(--s5)}
+.ovT{display:grid;gap:2px}.ovT b{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.ovT span{font-size:var(--fs-s);color:var(--muted)}
+.sec.ov h3{margin-bottom:var(--s3)}
+.ovBars{display:flex;align-items:flex-end;gap:2px;height:72px;border-bottom:1px solid var(--line)}
+.ovBars i{flex:1;background:var(--acc);border-radius:2px 2px 0 0}
+.ovN{display:flex;align-items:center;gap:var(--s2)}.ovN b{min-width:2ch;text-align:right}.ovN i{height:8px;background:var(--acc);border-radius:2px}
+.ov td .ghost{padding:0 var(--s2);text-align:left}
+#maOut{flex:1 1 220px}
 .sec{display:grid;gap:var(--s3);padding:var(--s5);margin-bottom:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
 .sec h3{margin:0;font-size:var(--fs-l)}
 .sec p{margin:0;font-size:var(--fs-s);max-width:72ch}
@@ -616,11 +625,18 @@ button.asN.team b{font-size:var(--fs-m)}
     <button id="plLoopBtn" class="on" aria-pressed="true">Loop</button>
     <button id="plSlow" hidden>Slowmotion</button>
     <button id="plReplay">Afspil igen</button>
+    <button id="maBtn" aria-pressed="false">Analyse</button>
     <button id="plPrev" hidden>Sammenlign med forrige</button>
     <a id="plSave" download hidden><button>Gem video</button></a>
     <select id="plG" aria-label="Gymnast" hidden></select>
     <button id="plDel" class="bad" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Slet klip</button>
     <button id="plDrawBtn" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>Tegn</button>
+  </div>
+  <div class="ctl" id="maBar" hidden>
+    <div class="seg" role="group" aria-label="Billede for billede"><button id="maBack" aria-label="Et billede tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="maFwd" aria-label="Et billede frem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    <button id="maA">Afsæt</button><button id="maB">Landing</button>
+    <span id="maOut" class="muted" role="status"></span>
+    <button id="maClr" class="ghost">Nulstil måling</button>
   </div>
   <div class="ctl" id="plTools" hidden>
     <div class="seg" data-tools role="group" aria-label="Værktøj">
