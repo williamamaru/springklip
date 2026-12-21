@@ -1349,7 +1349,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222001500'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222012000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -3685,7 +3685,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222001500';
+const APP_VERSION = '20261222012000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -3921,7 +3921,7 @@ const maTxt = (x) => `${x.toFixed(2).replace('.', ',')} s`;
 const maHeight = (x) => (9.82 * x * x) / 8;
 const maBadge = (id) => (maOf(id) ? `<span class="tag">Luftid ${maTxt(maOf(id))}</span>` : '');
 // want: billedet, der er bedt om med ‹ ›, men måske ikke vist endnu. ok: t er tiden på det billede, der faktisk vises. fr: tid pr. billede.
-const ma = { on: false, a: null, b: null, t: 0, ok: false, want: null, fr: 1 / 30, p: null, dirty: false };
+const ma = { on: false, a: null, b: null, t: 0, ok: false, want: null, fr: 1 / 30, p: null, dirty: false, sg: null, busy: false, note: '', tok: 0 };
 plV.addEventListener('seeking', () => { ma.ok = false; ma.p = null; });
 plV.addEventListener('play', () => { ma.want = null; });
 $('plSeek').addEventListener('input', () => { ma.want = null; });
@@ -3944,17 +3944,19 @@ function maShow() {
   $('maOut').textContent = x > 0 ? `Luftid ${maTxt(x)} · ca. ${maHeight(x).toFixed(1).replace('.', ',')} m op, hvis afsæt og landing er lige høje`
     : ma.a != null && ma.b != null ? 'Landingen skal ligge efter afsættet.'
     : ma.a != null ? 'Find billedet, hvor fødderne rammer igen, og tryk Landing.' : 'Find det sidste billede med fødderne på redskabet, og tryk Afsæt.';
+  if (ma.busy || ma.note) $('maOut').textContent = ma.busy ? 'Finder springet …' : ma.note;
+  $('maFind').disabled = ma.busy;
   $('maClr').disabled = ma.a == null && ma.b == null;
 }
 function maReset() { // nyt klip: hent en tidligere måling, og lad panelet stå åbent, hvis det var det
-  ma.want = null; ma.ok = false; ma.p = null; ma.fr = 1 / 30;
+  ma.want = null; ma.ok = false; ma.p = null; ma.fr = 1 / 30; ma.tok++; ma.sg = null; ma.busy = false; ma.note = '';
   const m = plClip && maal[plClip.id]; ma.a = m ? m.a : null; ma.b = m ? m.b : null;
   $('maBtn').hidden = !(plClip && (plClip.blob || plClip.url));
   if ($('maBtn').hidden) ma.on = false;
   maShow();
 }
 function maEnd() { // afspilleren lukkes: luk panelet, og vis nye målinger i listen bagved
-  const d = ma.dirty; ma.dirty = false; ma.on = false; maShow();
+  const d = ma.dirty; ma.dirty = false; ma.on = false; ma.tok++; ma.busy = false; maShow();
   if (d && view === 'mine' && mineG) renderMine(); else if (d) ovUpd();
 }
 function maStep(d) {
@@ -3966,13 +3968,88 @@ function maStep(d) {
 function maSet(k) {
   if (!plClip) return;
   plV.pause(); ma[k] = Math.round(maNow() * 1000) / 1000;
+  if (ma.busy) { ma.tok++; ma.busy = false; }
+  ma.note = '';
+  if (k === 'a' && ma.sg) { // forslaget følges trin for trin: først afsæt, så landing
+    if (ma.sg.b == null) ma.note = 'Landingen ser ud til at være uden for billedet. Så kan luftiden ikke måles.';
+    else { ma.b = null; ma.note = 'Forslag: her er landingen. Ret med ‹ ›, og tryk Landing.'; maGo(Math.min(ma.sg.b, plV.duration - 0.05)); }
+  }
+  ma.sg = null;
   if (ma.a != null && ma.b != null && ma.b > ma.a) maal[plClip.id] = { a: ma.a, b: ma.b, w: Date.now() }; else delete maal[plClip.id];
   maSave(); maShow();
 }
 $('maBtn').onclick = () => { ma.on = !ma.on; if (ma.on) { if (dw.on) dwSet(false); plV.pause(); } maShow(); };
 $('maBack').onclick = () => maStep(-1); $('maFwd').onclick = () => maStep(1);
 $('maA').onclick = () => maSet('a'); $('maB').onclick = () => maSet('b');
-$('maClr').onclick = () => { ma.a = ma.b = null; if (plClip) delete maal[plClip.id]; maSave(); maShow(); };
+$('maFind').onclick = maFind;
+$('maClr').onclick = () => { ma.tok++; ma.busy = false; ma.sg = null; ma.note = ''; ma.a = ma.b = null; if (plClip) delete maal[plClip.id]; maSave(); maShow(); };
+
+// Find springet: en krop i luften følger en kastebane (jævn fart vandret, tyngdekraft lodret). Det gør en, der går forbi, ikke.
+// Prøvet på 24 klip fra 21/12: 10 af 16 rigtige spring fundet, 0 af 8 falske. Kun et forslag: man retter og godkender selv.
+const FL = { w: 480, h: 270, max: 210, near: 7, tries: 500000 };
+async function flRead(url, stop) { // højst 7 s ved 30 billeder/sek. i lav opløsning
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+  const ev = (n) => new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('video')), 5000); v.addEventListener(n, () => { clearTimeout(to); res(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(to); rej(new Error('video')); }, { once: true }); });
+  try {
+    const rdy = ev('loadeddata'); v.src = url; v.load(); await rdy;
+    const { w, h } = FL, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const x = cv.getContext('2d', { willReadFrequently: true }), G = [], T = [];
+    for (let t = 0.01; t < v.duration - 0.03 && G.length < FL.max; t += 1 / 30) {
+      if (stop()) return null;
+      const s = ev('seeked'); v.currentTime = t; await s; x.drawImage(v, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h * 3);
+      for (let i = 0, j = 0; i < d.length; i += 4) { g[j++] = d[i]; g[j++] = d[i + 1]; g[j++] = d[i + 2]; }
+      G.push(g); T.push(t);
+    }
+    return { G, T };
+  } finally { v.removeAttribute('src'); v.load(); }
+}
+function flFind(G, T) {
+  const { w, h } = FL, N = w * h, n = G.length; if (n < 20) return null;
+  const m = Math.min(25, n), S0 = Array.from({ length: m }, (_, i) => G[Math.floor((i * n) / m)]), bg = new Uint8Array(N * 3), a = new Uint8Array(m);
+  for (let k = 0; k < N * 3; k++) { for (let i = 0; i < m; i++) { const q = S0[i][k]; let j = i; while (j > 0 && a[j - 1] > q) { a[j] = a[j - 1]; j--; } a[j] = q; } bg[k] = a[m >> 1]; }
+  const by = T.map(() => []), B = [], st = [];
+  for (let i = 0; i < n; i++) { // pletter, der ikke er baggrund
+    const g = G[i], mk = new Uint8Array(N);
+    for (let k = 0, j = 0; k < N; k++, j += 3) if (Math.abs(g[j] - bg[j]) + Math.abs(g[j + 1] - bg[j + 1]) + Math.abs(g[j + 2] - bg[j + 2]) > 70) mk[k] = 1;
+    for (let k = 0; k < N; k++) {
+      if (!mk[k]) continue;
+      let c = 0, sx = 0, sy = 0; mk[k] = 0; st.push(k);
+      while (st.length) { const q = st.pop(), x = q % w, y = (q / w) | 0; c++; sx += x; sy += y; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const u = x + dx, z = y + dy, o = z * w + u; if (u >= 0 && z >= 0 && u < w && z < h && mk[o]) { mk[o] = 0; st.push(o); } } }
+      if (c >= 40 && c < 4000) { const b = { i, t: T[i], x: sx / c, y: sy / c }; B.push(b); by[i].push(b); }
+    }
+  }
+  if (B.length < 10) return null;
+  let sd = 12345, best = null; const rnd = (z) => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return Math.floor((sd / 0x80000000) * z); };
+  for (let it = 0; it < FL.tries; it++) { // tre pletter giver en bane; tæl, hvor mange billeder der passer
+    const p = B[rnd(B.length)], i2 = p.i + 5 + rnd(10), i3 = i2 + 5 + rnd(10);
+    if (i3 >= n || !by[i2].length || !by[i3].length) continue;
+    const q = by[i2][rnd(by[i2].length)], e = by[i3][rnd(by[i3].length)], v1 = (q.y - p.y) / (q.t - p.t), v2 = (e.y - q.y) / (e.t - q.t), A = (2 * (v2 - v1)) / (e.t - p.t);
+    if (A < 180 || A > 450) continue;
+    const vx = (e.x - p.x) / (e.t - p.t); if (Math.abs(vx) < 12 || Math.abs(vx) > 320 || Math.abs(p.x + vx * (q.t - p.t) - q.x) > FL.near) continue;
+    const vy = v1 - (A / 2) * (q.t - p.t), fy = (t) => p.y + vy * (t - p.t) + (A / 2) * (t - p.t) ** 2;
+    const hit = (i) => { const x = p.x + vx * (T[i] - p.t), y = fy(T[i]); return by[i].some((b) => Math.hypot(b.x - x, b.y - y) < FL.near); };
+    let lo = q.i, hi = q.i, ct = 0;
+    for (let i = q.i, ms = 0; i >= 0 && ms < 3; i--) if (hit(i)) { lo = i; ct++; ms = 0; } else ms++;
+    for (let i = q.i + 1, ms = 0; i < n && ms < 3; i++) if (hit(i)) { hi = i; ct++; ms = 0; } else ms++;
+    const top = p.t - vy / A; if (top < T[lo] - 0.1 || top > T[hi] || ct < 15 || Math.max(fy(T[lo]), fy(T[hi])) - fy(top) < 40) continue;
+    if (!best || ct > best.ct) best = { ct, a: T[lo], b: Math.max(T[hi], 2 * top - T[lo]), x: p.x + vx * (T[hi] - p.t) };
+  }
+  // pletten kendes først lidt efter afsættet og forsvinder lidt før landingen
+  return best && { a: Math.max(0, best.a - 0.12), b: best.x < 27 || best.x > w - 27 ? null : best.b + 0.08 };
+}
+async function maFind() {
+  const c = plClip, tok = ++ma.tok; if (!c) return;
+  plV.pause(); ma.sg = null; ma.busy = true; ma.note = ''; maShow();
+  let f = null, u = null; const stop = () => tok !== ma.tok || $('player').hidden;
+  try { const bl = await plBlobFor(c); if (bl && !stop()) { u = URL.createObjectURL(bl); const d = await flRead(u, stop); if (d) { await sleep(0); f = flFind(d.G, d.T); } } } catch (e) { console.warn('kunne ikke finde springet', e); }
+  if (u) URL.revokeObjectURL(u);
+  if (stop()) return;
+  ma.busy = false; ma.sg = f;
+  if (f) { ma.note = 'Forslag: her er afsættet. Ret med ‹ ›, og tryk Afsæt.'; maGo(f.a); } else ma.note = 'Kunne ikke finde springet. Find selv afsættet, og tryk Afsæt.';
+  maShow();
+}
+function maGo(t) { ma.want = null; plV.currentTime = t; }
 
 // ---------- Overblik over en træning (træner) ----------
 const median = (l) => { if (!l.length) return 0; const a = [...l].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -4118,5 +4195,5 @@ async function tjShow(c, tok) {
 }
 
 // til test
-window.__springklip = { tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, maal: () => maal, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+window.__springklip = { tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, maal: () => maal, fl: { read: flRead, find: flFind }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
