@@ -4120,7 +4120,9 @@ function flSearch(P, wide) {
   // rettelserne er fundet på fem spring fra 21/12: banen passer lidt for tidligt ved afsættet og lidt for længe ved landingen
   return best && { a: best.a + 0.08, b: best.x < 27 || best.x > w - 27 ? null : best.b - 0.03, raw: best };
 }
-function flFind(G, T) { const P = flPrep(G, T); return flSearch(P, false) || flSearch(P, true); }
+// den aftens grænser vinder, medmindre en anden afstand passer på klart flere billeder (ellers kan den nøjes med en bid af et stort spring)
+function flBoth(P) { const a = flSearch(P, false), b = flSearch(P, true); return !a ? [b] : !b ? [a] : b.raw.ct >= a.raw.ct + 4 ? [b, a] : [a, b]; }
+function flFind(G, T) { return flBoth(flPrep(G, T))[0]; }
 // Tæl saltoer: kroppens længdeakse i hvert billede (kun en vinkel, ingen genkendelse af personen), og find den omdrejningsfart, der passer bedst.
 // Prøvet 22/12 på fem trampetspring med facit: 2, 3, 2, 2, 2 (alle rigtige). Et sjette blev fundet, men ikke talt. Folk, der går, drejer ikke rundt.
 function flSpin(G, T, b) {
@@ -4147,22 +4149,23 @@ function flSpin(G, T, b) {
 }
 // e: 1 = spring fundet, 2 = tjek klippet (intet spring fundet, eller banen drejer ikke). n: saltoer, 0 = ved det ikke
 function flJudge(G, T) {
-  const P = flPrep(G, T); let f, s;
-  for (const wide of [false, true]) { f = flSearch(P, wide); s = f && flSpin(G, T, f.raw); if (s && s.v >= 0.68 && s.q >= 0.58) break; s = null; }
+  let f, s;
+  for (f of flBoth(flPrep(G, T))) { s = f && flSpin(G, T, f.raw); if (s && s.v >= 0.68 && s.q >= 0.58) break; s = null; }
   if (!s) return { e: 2, n: 0 };
   const n = Math.round(s.v * (f.raw.b - f.raw.a) + 0.2);
-  const ok = f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 4;
+  const ok = f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 3; // fire er næsten altid en fejltælling
   return { e: 1, n: ok ? n : 0, h: ok ? (s.form >= 3.6 ? 1 : s.form <= 2.15 ? 2 : 3) : 0 };
 }
 // Automatisk gennemgang: ét klip ad gangen, når Klip eller Analyse er fremme, kameraet er slukket, og ingen rører skærmen.
 // Den startes af en træner, men kører færdig bag låsen: kodeskærmen viser kun, hvor langt den er.
+const AR_V = 2; // stiger, når metoden bliver bedre: klip i "Skal tjekkes" gennemgås så én gang til
 const ar = { wl: null, busy: false, left: 0, tot: 0, skip: new Set() };
 const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && !assigning && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
 async function arRun() {
   if (ar.busy || !trainerOk) return;
   ar.busy = true; let done = 0;
   try {
-    const todo = (await liveClips()).filter((c) => c.g !== TEAM && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h)) && !jumps[c.id]?.x && !ar.skip.has(c.id) && c.at > Date.now() - JU_KEEP && !/^Holdomgang/.test(c.d || ''));
+    const todo = (await liveClips()).filter((c) => c.g !== TEAM && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h) || (S.arv !== AR_V && jumps[c.id].e === 2 && !jumps[c.id].t && !jumps[c.id].l)) && !jumps[c.id]?.x && !ar.skip.has(c.id) && c.at > Date.now() - JU_KEEP && !/^Holdomgang/.test(c.d || ''));
     ar.tot = todo.length; ar.left = todo.length;
     for (const c of todo) {
       arShow(); while (!arOk()) await sleep(700);
@@ -4175,6 +4178,7 @@ async function arRun() {
       if (j) done++;
       ar.left--; await sleep(50);
     }
+    if (S.arv !== AR_V) { S.arv = AR_V; save(); }
   } finally { ar.busy = false; arShow(); try { await ar.wl?.release(); } catch {} ar.wl = null; if (done && trainerOk) { if (view === 'data') daDraw(); else if (view === 'clips' && !assigning && !listBusy()) renderClips(); } }
 }
 function arShow() {
