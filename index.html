@@ -251,6 +251,19 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .row.filt select{width:auto;min-width:200px;flex:0 1 260px}
 .row.filt .seg{display:flex}
 /* træningsvælger: vandret rulbar række af træninger (datoer med klip), nyeste først */
+/* status på Live, kan læses på afstand */
+#stBadge{position:absolute;right:12px;top:12px;z-index:2;padding:6px 14px;border-radius:10px;background:rgb(20 24 28 / .78);color:#fff;font-size:26px;font-weight:800;line-height:1.25;pointer-events:none;max-width:70%}
+#stBadge::before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--rec);margin-right:10px;vertical-align:-1px}
+#stBadge.no{background:var(--acc);color:var(--acc-ink)}#stBadge.no::before{display:none}
+body:has(#startBox:not([hidden])) .bar{display:none}
+body:has(#live:not([hidden]) #stBadge:not([hidden])) #toast{top:130px}
+.startbox details{border-top:1px solid var(--line);padding-top:var(--s2)}.startbox summary{cursor:pointer;min-height:var(--hit);display:flex;align-items:center;font-weight:600}.startbox details p{margin:0 0 var(--s2)}
+.bar .grp.more{display:none}.bar.open .grp.more{display:flex;flex-wrap:wrap;flex:1 1 100%;padding-top:var(--s2);border-top:1px solid var(--line)}
+.asRec{display:flex;align-items:center;gap:var(--s2);justify-content:space-between;margin:var(--s3) 0 0;padding:2px 2px 2px var(--s3);border-left:3px solid var(--ok);font-size:var(--fs-s)}
+.asWarn{margin:0 0 var(--s2);color:var(--acc-hi);font-size:var(--fs-s);font-weight:600}
+button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--acc-ink)}
+.asH small{font-size:var(--fs-xs)!important;font-weight:500}
+@media (max-height:500px){#player:not(.mere) #juBar{display:none}#player.mere #juBar:not([hidden]){display:flex}#stBadge{font-size:20px}}
 .trains{display:flex;gap:var(--s2);margin:var(--s3) 0 0;padding:2px 2px var(--s2);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .trains button{flex:none;display:grid;justify-items:start;gap:2px;min-height:56px;padding:var(--s2) var(--s4);text-align:left;white-space:nowrap}
 .trains button b{font-size:var(--fs-m);font-weight:800}
@@ -310,7 +323,7 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .ovN{display:flex;align-items:center;gap:var(--s2)}.ovN b{min-width:2ch;text-align:right}.ovN i{height:8px;background:var(--acc);border-radius:2px}
 .ov td .ghost{padding:0 var(--s2);text-align:left}
 #maOut{flex:1 1 220px}
-@media (max-height:500px){#juBar{display:none}#player.maOn .ctl:not(#plBar):not(#maBar){display:none}#player.maOn #maBar{flex-wrap:nowrap}#player.maOn #maOut{flex:1 1 0;min-width:0}}
+@media (max-height:500px){#player.maOn .ctl:not(#plBar):not(#maBar){display:none}#player.maOn #maBar{flex-wrap:nowrap}#player.maOn #maOut{flex:1 1 0;min-width:0}}
 .sec{display:grid;gap:var(--s3);padding:var(--s5);margin-bottom:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
 .sec h3{margin:0;font-size:var(--fs-l)}
 .sec p{margin:0;font-size:var(--fs-s);max-width:72ch}
@@ -562,6 +575,7 @@ button.asN.team b{font-size:var(--fs-m)}
       <canvas id="screen"></canvas>
       <div id="pvs"></div>
       <button id="barBtn" class="stageBtn" aria-label="Vis knapperne nederst"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg><span>Knapper</span></button>
+      <div id="stBadge" role="status" hidden></div>
       <button id="fsExit" class="stageBtn" aria-label="Afslut fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg><span>Afslut</span></button>
       <div class="zonehelp" id="zoneHelp" hidden>
         <div class="zhead">
@@ -574,17 +588,21 @@ button.asN.team b{font-size:var(--fs-m)}
         <input id="zoneName" type="text" aria-label="Navn på opstilling">
         <button id="zoneClear">Ryd felter</button>
         <button id="zoneDel" class="bad ghost">Slet opstilling</button>
-        <button class="acc" id="zoneDone">Færdig</button>
+        <button id="zoneNo">Annullér</button>
+        <button class="acc" id="zoneDone">Gem felter</button>
       </div>
       <div class="startbox" id="startBox">
         <div class="card">
           <h1>Klar til træning</h1>
-          <p>Sæt iPad'en på stativet med kameraet mod landingen. Start kameraet, og vælg 1, 2 eller 4 billeder med hver sin forsinkelse. Tryk på et billede for at vælge det, og ret dets forsinkelse nederst.</p>
-          <p><b>Tryk</b> på et billede: pause og afspil.<br><b>Træk</b> til siden: spol. Til venstre er tilbage.<br><b>Dobbelttryk</b>: stort billede, og tilbage igen.</p>
-          <p class="note">Når der ikke bliver rørt ved skærmen i 8 sekunder, skjuler bjælken sig. Tryk på Knapper nederst til venstre for at få den frem igen.</p>
           <button class="acc" id="startCam">Start kamera</button>
           <p id="camErr" class="err"></p>
-          <p class="note">Det forsinkede billede gemmes ikke. Klip af springene sendes til skyen, når en træner er logget ind: trænerne ser alle klip, hver gymnast ser sine egne med sin kode, og holdomgange kan hele holdet se. Klippene slettes automatisk efter <span id="keepNote">10</span> dage. Trænerne kan notere springtype, landing og luftid for hvert spring. Appen tæller også selv saltoer ud fra videoen. De data deles med holdets trænere i skyen og slettes efter højst 1 måned.</p>
+          <p>Sæt iPad'en på stativet, så hele springet og landingen er i billedet.</p>
+          <details><summary>Sådan virker det</summary>          <p>Vælg 1, 2 eller 4 billeder med hver sin forsinkelse. Tryk på et billede for at vælge det, og ret dets forsinkelse nederst.</p>
+          <p><b>Tryk</b> på et billede: pause og afspil.<br><b>Træk</b> til siden: spol. Til venstre er tilbage.<br><b>Dobbelttryk</b>: stort billede, og tilbage igen.</p>
+          <p class="note">Når der ikke bliver rørt ved skærmen i 8 sekunder, skjuler bjælken sig. Tryk på Knapper nederst til venstre for at få den frem igen.</p>
+          </details>
+          <details><summary>Hvad gemmes?</summary>          <p class="note">Det forsinkede billede gemmes ikke. Klip af springene sendes til skyen, når en træner er logget ind: trænerne ser alle klip, hver gymnast ser sine egne med sin kode, og holdomgange kan hele holdet se. Klippene slettes automatisk efter <span id="keepNote">10</span> dage. Trænerne kan notere springtype, landing og luftid for hvert spring. Appen tæller også selv saltoer ud fra videoen. De data deles med holdets trænere i skyen og slettes efter højst 1 måned.</p>
+          </details>
         </div>
       </div>
     </div>
@@ -596,7 +614,6 @@ button.asN.team b{font-size:var(--fs-m)}
       <div class="grp">
         <button id="clipBtn" aria-pressed="true">Klip: til</button>
         <button id="holdBtn" aria-pressed="false">Holdomgang<small>hele holdet i ét klip</small></button>
-        <button id="ciBtn">Indtjekning</button>
         <select id="presetSel" aria-label="Opstilling: hvilket redskab tæller som spring" ></select>
       </div>
       <div class="grp seg" id="layoutSeg" role="group" aria-label="Antal billeder">
@@ -614,10 +631,11 @@ button.asN.team b{font-size:var(--fs-m)}
         <button id="fwd5" aria-label="5 sekunder frem">5 s<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
         <button id="toDelay" class="ghost">Nulstil alle</button>
         <button id="fsBtn" class="ghost" aria-label="Fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="fsTxt">Fuld skærm</span></button>
-        <button id="moreBtn" class="ghost mob" aria-expanded="false">Mere</button>
+        <button id="moreBtn" class="ghost" aria-expanded="false">Mere</button>
       </div>
       <div class="grow"></div>
       <div class="grp more">
+        <button id="ciBtn">Indtjekning</button>
         <label>Bevægelse<small>i felterne nu</small></label><div class="meter" aria-hidden="true"><i id="meter"></i></div>
         <button id="flipBtn" class="ghost">Spejlvend</button>
         <button id="fillBtn" class="ghost" aria-pressed="false">Udfyld skærm<small>ingen sorte kanter</small></button>
@@ -665,14 +683,17 @@ button.asN.team b{font-size:var(--fs-m)}
   <div class="ctl">
     <div id="plNav" hidden><button id="plPrevClip" aria-label="Forrige klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span id="plPos" class="muted"></span><button id="plNextClip" aria-label="Næste klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="seg" id="plSpeed" role="group" aria-label="Hastighed"><button data-r="0.25" aria-pressed="false">0,25×</button><button data-r="0.5" aria-pressed="false">0,5×</button><button data-r="1" class="on" aria-pressed="true">1×</button></div>
-    <button id="plLoopBtn" class="on" aria-pressed="true">Loop</button>
     <button id="plSlow" hidden>Slowmotion</button>
-    <button id="plReplay">Afspil igen</button>
-    <button id="plPrev" hidden>Sammenlign med forrige</button>
-    <a id="plSave" download hidden><button>Gem video</button></a>
     <select id="plG" aria-label="Gymnast" hidden></select>
     <button id="plDel" class="bad" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Slet klip</button>
+    <button id="plMoreBtn" class="ghost" aria-expanded="false">Mere</button>
+  </div>
+  <div class="ctl" id="plMore" hidden>
+    <button id="plLoopBtn" class="on" aria-pressed="true">Loop</button>
+    <button id="plPrev" hidden>Sammenlign med forrige</button>
+    <a id="plSave" download hidden><button>Gem video</button></a>
     <button id="plDrawBtn" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>Tegn</button>
+    <button id="plReplay" hidden>Afspil igen</button>
   </div>
   <div class="ctl" id="juBar" hidden>
     <select id="juType" aria-label="Springtype"></select>

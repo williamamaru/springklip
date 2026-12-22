@@ -991,8 +991,11 @@ function syncPresetUI() {
   const sel = $('presetSel');
   sel.innerHTML = S.presets.map((p, i) => `<option value="${i}"${i === S.pi ? ' selected' : ''}>Opstilling: ${esc(p.name)}${p.zones.length ? '' : ' (intet felt)'}</option>`).join('') + '<option value="new">＋ Ny opstilling</option>';
 }
+let zoneBack = -1; // en ny opstilling, der ikke er gemt endnu: her vendes tilbage til ved Annullér
+function zoneDrop() { if (zoneBack < 0) return; S.presets.pop(); S.pi = Math.min(zoneBack, S.presets.length - 1); zoneBack = -1; save(); }
+$('zoneNo').onclick = () => { zoneMode = false; zoneEdit = null; lanePts = []; $('zoneHelp').hidden = true; zoneDrop(); syncPresetUI(); prevMot = null; active = null; setRec(); toast('Felterne er ikke ændret'); };
 function openZoneEdit() {
-  if (!running) { toast('Start kameraet først'); syncPresetUI(); return; }
+  if (!running) { toast('Start kameraet først'); zoneDrop(); syncPresetUI(); return; }
   disarm($('zoneDel'));
   zoneMode = true; zoneEdit = preset().zones.map((z) => ({ ...z })); lanePts = []; setZoneKind('air');
   $('zoneName').value = preset().name;
@@ -1001,7 +1004,7 @@ function openZoneEdit() {
 }
 $('presetSel').onchange = (e) => {
   if (e.target.value === 'new') {
-    S.presets.push({ name: `Opstilling ${S.presets.length + 1}`, zones: [] });
+    zoneBack = S.pi; S.presets.push({ name: `Opstilling ${S.presets.length + 1}`, zones: [] });
     S.pi = S.presets.length - 1;
   } else S.pi = +e.target.value;
   save(); syncPresetUI(); prevMot = null; active = null; setRec();
@@ -1073,7 +1076,9 @@ function zoneDelTap(e) {
   S.presets.splice(S.pi, 1); S.pi = 0; save();
   zoneMode = false; zoneEdit = null; $('zoneHelp').hidden = true; syncPresetUI();
 }
-$('zoneDone').onclick = () => {
+$('zoneDone').onclick = (e) => {
+  if (zoneEdit && !zoneEdit.length && !confirm2(e.currentTarget, 'Uden felt gemmes ingen spring. Tryk igen')) return;
+  zoneBack = -1;
   zoneMode = false; $('zoneHelp').hidden = true;
   const p = preset();
   if (zoneEdit) p.zones = zoneEdit;
@@ -1959,6 +1964,7 @@ async function playFrames(fr) {
   };
   tick();
 }
+$('plMoreBtn').onclick = () => { const o = $('plMore').hidden; $('plMore').hidden = !o; $('plMoreBtn').setAttribute('aria-expanded', o); $('player').classList.toggle('mere', o); undoPos(); };
 $('plClose').onclick = () => plClose();
 plV.addEventListener('error', async () => {
   const c = plClip; if (!c || !plV.getAttribute('src') || $('player').hidden) return;
@@ -2509,7 +2515,7 @@ function show(v) {
   if (document.body.classList.contains('gymnast')) v = 'mine';
   view = v;
   if (v !== 'clips' && v !== 'setup' && v !== 'data' && trainerOk) lockTrainer(); // forlader trænerpanelet: lås det
-  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.v === v);
+  for (const b of $('tabs').children) { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   for (const id of ['live', 'clips', 'data', 'mine', 'setup']) $(id).hidden = id !== v;
   if (v !== 'clips') { selMode = false; selIds.clear(); }
   if (v === 'clips' && !keepTrainer) renderClips();
@@ -2870,6 +2876,14 @@ function trainSel(trains) {
   return trains.length ? trains[0].k : 'all';
 }
 const clockOf = (ms) => new Date(ms).toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+// "Skal tjekkes" viser alle træninger; bagefter vendes tilbage til den træning og gymnast, der var valgt
+function susOn() { clipsF.f = null; clipsF.back = { day: clipsF.day, g: clipsF.g }; clipsF.sus = true; clipsF.day = 'all'; clipsF.g = 'all'; $('clipsWrap').dataset.unk = '0'; selMode = true; selIds.clear(); }
+function susOff() { clipsF.sus = false; clipsF.flow = false; if (clipsF.back) { clipsF.day = clipsF.back.day; clipsF.g = clipsF.back.g; clipsF.back = null; } }
+// Ryd op: først "er det spring?", så navn, springtype og landing. Kan forlades når som helst; intet slettes af sig selv
+function tidyGo(day) {
+  cmpPick = null; clipsF.f = null; clipsF.day = day;
+  if (clipPool.some((c) => !c.g && jumps[c.id] && !jumps[c.id].x && daSus(jumps[c.id]) && !delPend.has(c.id) && !delDone.has(c.id))) { susOn(); clipsF.flow = true; renderClips(); } else { selMode = false; selIds.clear(); renderAssign(0); }
+}
 let selMode = false; const selIds = new Set(); // massevalg i Klip-listen
 async function renderClips() {
   assigning = false; asQ = null;
@@ -2896,31 +2910,35 @@ async function renderClips() {
   const chip = (k, name, n, u) => `<button data-day="${k}" aria-pressed="${sel === k}"><b>${esc(name)}</b><span>${n} klip${u ? ` · <em>${u} ${u === 1 ? 'ukendt' : 'ukendte'}</em>` : ''}</span></button>`;
   const card = (c) => `
       <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
-        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode && !clipsF.sus ? 'Vælg' : 'Afspil'}">${selMode && !clipsF.sus ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>${selMode && clipsF.sus ? `<button class="pick" data-pick="${esc(c.id)}" aria-label="Vælg klippet"><i class="chk" aria-hidden="true"></i></button>` : ''}
+        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode && !clipsF.sus ? 'Vælg' : 'Afspil'} ${esc(c.g ? gName(c.g) : 'ukendt')}, kl. ${esc(clockOf(c.at))}">${selMode && !clipsF.sus ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>${selMode && clipsF.sus ? `<button class="pick" data-pick="${esc(c.id)}" aria-label="Vælg klippet"><i class="chk" aria-hidden="true"></i></button>` : ''}
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
           <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${jumps[c.id]?.n ? `<span class="tag">Bud: ${bidTxt(jumps[c.id])}</span>` : c.g !== TEAM && !c.g && jumps[c.id]?.e === 2 && !jumps[c.id].t ? '<span class="tag">Skal tjekkes</span>' : ''}
-          <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
-          <button class="bad ghost" data-del="${esc(c.id)}">Slet</button></div></div>`;
+          <select data-g="${esc(c.id)}" aria-label="Gymnast, kl. ${esc(clockOf(c.at))}">${gOpts(c.g)}</select>
+          ${clipsF.sus ? `<button class="bad ghost" data-del="${esc(c.id)}">Slet</button>` : ''}</div></div>`;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
+  const todoN = selT ? selT.u : unkAll;
   w.innerHTML = `<div class="row"><h2 style="flex:1 0 auto">Klip</h2>
-      <button id="assignBtn" class="acc"${unkN ? '' : ' disabled'}>Tildel ukendte${selT ? ' fra ' + esc(trainName(selT.at)) : ''} (${unkN})</button>
+      <button id="tidyBtn" class="acc"${todoN || susN ? '' : ' disabled'}>Ryd op${todoN || susN ? ` (${Math.max(todoN, susN)})` : ''}</button>
+      <button id="selBtn" class="${selMode && !clipsF.sus ? 'on' : ''}"${shown.length ? '' : ' disabled'}>Vælg flere</button>
+      <button id="clMore" class="ghost" aria-expanded="${!!clipsF.more}">Mere</button>
+      <button id="lockBtn" class="ghost">Lås</button></div>
+    <div class="row" id="clMoreRow"${clipsF.more || cmpPick || clipsF.ov ? '' : ' hidden'}>
+      <button id="assignBtn"${unkN ? '' : ' disabled'}>Sæt navne${selT ? ' fra ' + esc(trainName(selT.at)) : ''} (${unkN})</button>
       <button id="unkBtn" class="${onlyUnk ? 'on' : ''}">Kun ukendte</button>
       ${susN ? `<button id="susBtn" class="${clipsF.sus ? 'on' : ''}" aria-pressed="${!!clipsF.sus}">Skal tjekkes (${susN})</button>` : ''}
-      <button id="selBtn" class="${selMode ? 'on' : ''}"${shown.length ? '' : ' disabled'}>Vælg flere</button>
       <button id="cmpBtn" class="${cmpPick ? 'on' : ''}">${cmpPick ? 'Vælg 2 klip …' : 'Sammenlign'}</button>
-      <button id="ovBtn" class="${clipsF.ov ? 'on' : ''}" aria-pressed="${!!clipsF.ov}"${selT ? '' : ' disabled'}>Overblik</button>
-      <button id="lockBtn" class="ghost">Lås</button></div>
+      <button id="ovBtn" class="${clipsF.ov ? 'on' : ''}" aria-pressed="${!!clipsF.ov}"${selT ? '' : ' disabled'}>Overblik</button></div>
     ${list.length ? `<div class="trains" id="trains" role="group" aria-label="Træning">${chip('all', 'Alle', list.length, unkAll)}${trains.map((t) => chip(t.k, trainName(t.at, true), t.n, t.u)).join('')}</div>` : ''}
     ${F ? `<div class="row fRow"><button id="fClr" class="on">Viser kun: ${esc(F.l)} ✕</button><button id="fBack">Tilbage til Analyse</button></div>` : ''}
     <div id="ovBox"></div>
-    <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select>
+    <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select><select id="fN" aria-label="Vis antal saltoer"><option value="">Alle spring</option>${[1, 2, 3].map((k) => `<option value="${k}"${F?.k === 'n' && F.v === k ? ' selected' : ''}>${nTxt(k)}</option>`).join('')}<option value="0"${F?.k === 'n' && F.v === 0 ? ' selected' : ''}>Ikke talt</option></select>
       <span class="muted">${shown.length} ${clipsF.g !== 'all' || onlyUnk ? `af ${selT ? selT.n : list.length} ` : ''}klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}</span></div>
-    <p class="muted"><span class="arTxt" role="status"></span> ${clipsF.sus ? '<b style="color:var(--ink)">Appen fandt ikke et spring i disse klip. Se dem, før du sletter: der kan være rigtige spring imellem.</b> ' : ''}${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ` <b style="color:var(--ink)">${clipsF.sus ? 'Tryk på billedet for at se klippet, og på cirklen for at vælge det.' : 'Tryk på klippene for at vælge dem.'}</b>` : ''}</p>
+    <p class="muted"><span class="arTxt" role="status"></span> ${clipsF.sus ? `<b style="color:var(--ink)">${clipsF.flow ? 'Trin 1 af 2: Er det spring? ' : ''}Appen fandt ikke et spring i disse klip. Se dem, før du sletter: der kan være rigtige spring imellem.</b> ` : ''}${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ` <b style="color:var(--ink)">${clipsF.sus ? 'Tryk på billedet for at se klippet, og på cirklen for at vælge det.' : 'Tryk på klippene for at vælge dem.'}</b>` : ''}</p>
     ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid${selMode && !clipsF.sus ? ' picking' : ''}">${g.l.map(card).join('')}</div>`).join('')
       : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : F ? 'Ingen videoer at vise. De slettes efter ' + S.keepDays + ' dage, men tallene bliver i Analyse.' : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}
     ${selMode ? `<div class="selBar" id="selBar"><b id="selN"></b><button id="selAll">Vælg alle ${shown.length}</button>
       <select id="selG" aria-label="Sæt navn på de valgte"><option value="">Sæt navn …</option>${gOpts(-99).replace(' selected', '')}</select>
-      <button id="selDel" class="bad">Slet</button><button id="selEnd" class="acc">Færdig</button></div>` : ''}`;
+      <button id="selDel" class="bad">Slet</button><button id="selEnd" class="acc">${clipsF.sus && clipsF.flow ? 'Videre til navne' : 'Færdig'}</button></div>` : ''}`;
   const tr = $('trains');
   if (tr) {
     if (sl != null) tr.scrollLeft = sl;
@@ -2928,16 +2946,19 @@ async function renderClips() {
     tr.onclick = (e) => { const b = e.target.closest('[data-day]'); if (!b) return; clipsF.day = b.dataset.day === 'all' ? 'all' : +b.dataset.day; $('clips').scrollTop = 0; renderClips(); };
   }
   $('unkBtn').onclick = () => { w.dataset.unk = onlyUnk ? '0' : '1'; renderClips(); };
+  $('fN').onchange = (e) => { const v = e.target.value; clipsF.f = v === '' ? null : { k: 'n', v: +v, l: +v ? nTxt(+v) : 'Ikke talt', d: 'all', from: 0 }; clipsF.sus = false; if (selMode) { selMode = false; selIds.clear(); } renderClips(); };
+  $('clMore').onclick = () => { clipsF.more = $('clMoreRow').hidden; $('clMoreRow').hidden = !clipsF.more; $('clMore').setAttribute('aria-expanded', clipsF.more); };
+  $('tidyBtn').onclick = () => tidyGo(sel);
   $('fG').onchange = (e) => { clipsF.g = e.target.value; renderClips(); };
   if ($('assignBtn')) $('assignBtn').onclick = () => { selMode = false; selIds.clear(); clipsF.day = sel; renderAssign(0); };
   if ($('fClr')) { $('fClr').onclick = () => { clipsF.f = null; renderClips(); }; $('fBack').onclick = () => { clipsF.f = null; show('data'); }; }
-  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.f = null; clipsF.sus = !clipsF.sus; selMode = clipsF.sus; selIds.clear(); if (clipsF.sus) { clipsF.day = 'all'; clipsF.g = 'all'; w.dataset.unk = '0'; } renderClips(); };
+  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.f = null; if (clipsF.sus) { susOff(); selMode = false; selIds.clear(); } else susOn(); renderClips(); };
   arRun(); arShow();
   $('ovBtn').onclick = () => { clipsF.ov = !clipsF.ov; renderClips(); };
   $('ovBox').onclick = (e) => { const b = e.target.closest('[data-ovg]'); if (b) { clipsF.g = b.dataset.ovg; renderClips().then(() => $('fG')?.scrollIntoView({ block: 'start' })); } };
   $('lockBtn').onclick = () => lockTrainer(true);
   $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
-  $('selBtn').onclick = () => { if (clipsF.sus) { clipsF.sus = false; selMode = false; } selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
+  $('selBtn').onclick = () => { if (clipsF.sus) { susOff(); selMode = false; } selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
   w.querySelectorAll('[data-play]').forEach((b) => {
     if (cmpPick && cmpPick.some((x) => x.id === b.dataset.play)) b.closest('.clip').classList.add('sel');
     b.onclick = async () => {
@@ -2976,7 +2997,7 @@ async function renderClips() {
     w.querySelectorAll('.clip[data-id]').forEach((el) => el.classList.toggle('sel', selIds.has(el.dataset.id)));
     selUpd();
   };
-  $('selEnd').onclick = () => { clipsF.sus = false; selMode = false; selIds.clear(); renderClips(); };
+  $('selEnd').onclick = () => { const flow = clipsF.sus && clipsF.flow; susOff(); if (flow) { selMode = false; selIds.clear(); renderAssign(0); return; } selMode = false; selIds.clear(); renderClips(); };
   const unsel = () => { selIds.clear(); w.querySelectorAll('.clip.sel').forEach((el) => el.classList.remove('sel')); selUpd(); };
   $('selDel').onclick = () => { const l = selShown(); if (!l.length) return; softDel(l); unsel(); };
   $('selG').onchange = async (e) => {
@@ -2995,6 +3016,7 @@ let mineData = null; // { n, name, clips:[{id,at,dur,thumb,url}] } fra skyen
 // Hurtig tildeling: ét ukendt klip ad gangen. Klippet looper, et tryk på et navn (eller Slet) går straks videre.
 let asUrl = null, assigning = false;
 let asQ = null; // { all, trains, sel, q: klip i rækkefølge (ældste først), i, hist: [{t:'g', c, g0, to} | {t:'del', c, o}] }
+let asT = '', asLast = null; // asT: typen for det viste klip, asLast: det klip, der sidst fik navn (kvittering)
 let asType = '', asLandV = 0; // springtypen bliver stående (holdet springer ofte det samme), landingen gælder ét klip
 const asLandUpd = () => $('asLand')?.querySelectorAll('[data-l]').forEach((b) => { const o = +b.dataset.l === asLandV; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); });
 let asRate = 1, asTok = 0, asChain = Promise.resolve();
@@ -3019,7 +3041,7 @@ async function renderAssign(skip, focusId) {
   if (clipsF.day == null) clipsF.day = trainSel(trains);
   const sel = clipsF.day;
   const q = all.filter((c) => !c.g && (sel === 'all' || dayNum(c.at) === sel)).reverse(); // ældste først
-  asQ = { all, trains, sel, q, i: 0, hist: [] };
+  asQ = { all, trains, sel, q, i: 0, hist: [] }; asLast = null; asShow.id = null;
   let i = Math.max(0, skip || 0);
   if (focusId) { const k = q.findIndex((x) => x.id === focusId); if (k >= 0) i = k; }
   w.innerHTML = '';
@@ -3062,7 +3084,7 @@ function asScores(c) {
 }
 function asSugShow(sug, c, src) {
   $('asSugS').textContent = src;
-  $('asSug').innerHTML = sug.length ? sug.map((g) => asNameBtn(g, c.g === g, ' sugB')).join('') : '<p class="muted asNone">Forslag kommer, når et par klip har fået navn.</p>';
+  $('asSug').innerHTML = sug.length ? sug.slice(0, 3).map((g, i) => asNameBtn(g, c.g === g, i ? ' sugB' : ' sugB acc')).join('') : '<p class="muted asNone">Forslag kommer, når et par klip har fået navn.</p>';
 }
 function asTodaySet(c) {
   const s = new Set();
@@ -3102,11 +3124,11 @@ function asSkeleton() {
         </div>
       </div>
       <div class="asSide">
-        <div class="asAct"><button id="asSame" class="acc"></button><button id="asDel" class="bad">${ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}Slet · ikke et spring</button></div>
-        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype: ikke valgt')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div>
+        <div class="asAct"><button id="asSame"></button><button id="asDel" class="bad">${ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}Slet · ikke et spring</button></div>
+        <div id="asRec" class="asRec" role="status" hidden></div>
+        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype: ikke valgt')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div><p id="asWarn" class="asWarn" role="status" hidden></p>
         <h3 class="asH">Forslag <small class="muted" id="asSugS">ud fra rækkefølgen</small></h3><div id="asSug" class="asGrid sug"></div>
-        <h3 class="asH" id="asTodayH">Med i denne træning</h3><div id="asToday" class="asGrid"></div>
-        <h3 class="asH" id="asRestH">Andre</h3><div id="asRest" class="asGrid"></div>
+        <h3 class="asH" id="asRestH">Gymnaster <small class="muted">tryk på navnet til sidst</small></h3><div id="asRest" class="asGrid"></div>
       </div>
     </div></div>`;
   const v = $('asV');
@@ -3118,11 +3140,11 @@ function asSkeleton() {
     $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false;
   });
   $('asDone').onclick = () => { renderClips(); };
-  $('asType').onchange = (e) => { asType = e.target.value; };
+  $('asType').onchange = (e) => { asType = asT = e.target.value; asWarn(); };
   $('asLand').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { asLandV = asLandV === +b.dataset.l ? 0 : +b.dataset.l; asLandUpd(); } };
   $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
   $('asPrev').onclick = () => { const j = asPrevAny(asQ.i); if (j >= 0) asShow(j); };
-  $('asSkip').onclick = () => asShow(asNextUnk(asQ.i));
+  $('asSkip').onclick = () => { const c = asQ.q[asQ.i]; if (c && !asGone(c)) asKeep(c, c.g || 0); asShow(asNextUnk(asQ.i)); };
   $('asUndo').onclick = asUndo;
   $('asDel').onclick = asDelete;
   $('asSame').onclick = () => { const g = +$('asSame').dataset.g; if (g) asPick(g); };
@@ -3173,8 +3195,8 @@ async function asShow(i) {
     const msg = left.length ? `Du har sprunget ${left.length} ${left.length === 1 ? 'klip' : 'klip'} over.` : Q.sel === 'all' ? 'Alle spring har fået et navn.' : `Alle klip fra ${selName} har fået et navn.`;
     w.innerHTML = `<div class="empty" style="margin-top:20px">${esc(msg)}</div><div class="row" style="justify-content:center;margin-top:12px">
       ${Q.hist.length ? '<button id="asUndo0">Fortryd sidste</button>' : ''}${left.length ? `<button id="asLeft">Vis de oversprungne (${left.length})</button>` : ''}
-      <button id="asBack"${next || left.length ? '' : ' class="acc"'}>Tilbage til klip</button>${next ? `<button class="acc" id="asNext">Fortsæt med ${esc(trainName(next.at))}</button>` : ''}</div>`;
-    $('asBack').onclick = renderClips;
+      ${left.length ? '' : '<button id="asData">Se analysen</button>'}<button id="asBack"${next || left.length ? '' : ' class="acc"'}>Tilbage til klip</button>${next ? `<button class="acc" id="asNext">Fortsæt med ${esc(trainName(next.at))}</button>` : ''}</div>`;
+    $('asBack').onclick = renderClips; if ($('asData')) $('asData').onclick = () => show('data');
     if ($('asUndo0')) $('asUndo0').onclick = asUndo;
     if ($('asLeft')) $('asLeft').onclick = () => asShow(Q.q.indexOf(left[0]));
     if (next) $('asNext').onclick = () => { clipsF.day = next.k; renderAssign(0); };
@@ -3189,7 +3211,10 @@ async function asShow(i) {
   w.querySelector('.asWrap').dataset.id = c.id; // hvilket klip der vises (til test og fejlsøgning)
   const vis = Q.q.filter((x) => !asGone(x)), pos = vis.indexOf(c) + 1, left = vis.filter((x) => !x.g).length;
   $('asInfo').textContent = `${Q.sel === 'all' ? fmtTime(c.at) : 'kl. ' + clockOf(c.at)} · ${pos} af ${vis.length} · ${left} uden navn${c.tag ? ' · Skilt ' + c.tag : ''}${c.d ? ' · ' + c.d : ''}${jumps[c.id]?.n ? ` · Appens bud: ${bidTxt(jumps[c.id])}` : jumps[c.id]?.e === 2 ? ' · Måske ikke et spring' : ''}`;
-  $('asType').innerHTML = typeOpts(asType, 'Springtype: ikke valgt', jumps[c.id]?.n);
+  // den faste springtype følger kun med, når den passer med appens tal, og aldrig til klip uden fundet spring
+  const J = jumps[c.id] && !jumps[c.id].x ? jumps[c.id] : {};
+  if (asShow.id !== c.id) { asShow.id = c.id; asT = J.t || (J.e === 2 || (J.n && typeN(asType) && typeN(asType) !== J.n) ? '' : asType); }
+  $('asType').innerHTML = typeOpts(asT, 'Springtype: ikke valgt', J.n); asWarn(); asReceipt();
   $('asProgI').style.width = `${vis.length ? Math.round(((vis.length - left) / vis.length) * 100) : 100}%`;
   $('asPrev').disabled = asPrevAny(i) < 0;
   $('asSkip').disabled = asNextUnk(i) < 0 && !!c.g;
@@ -3198,11 +3223,8 @@ async function asShow(i) {
   const sm = $('asSame'); sm.dataset.g = pg || ''; sm.disabled = !pg;
   sm.innerHTML = `<span>Samme som forrige${pg ? `: <b>${esc(pg === TEAM ? 'Holdet' : ciName(pg))}</b>` : ''}</span>`;
   if (S.toj) { $('asSugS').textContent = 'ser på tøjet …'; $('asSug').innerHTML = ''; } else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen');
-  const tl = S.roster.filter((r) => today.has(r.n)), rest = S.roster.filter((r) => !today.has(r.n));
-  $('asToday').innerHTML = tl.map((r) => asNameBtn(r.n, c.g === r.n)).join('');
-  $('asTodayH').hidden = $('asToday').hidden = !tl.length;
-  $('asRest').innerHTML = rest.map((r) => asNameBtn(r.n, c.g === r.n)).join('') + asNameBtn(TEAM, c.g === TEAM, ' team');
-  $('asRestH').textContent = tl.length ? 'Andre' : 'Gymnaster';
+  // hvert navn har én fast plads; dem, der er med i dag, har lys kant
+  $('asRest').innerHTML = S.roster.filter((r) => r.name || today.has(r.n) || c.g === r.n || !S.roster.some((x) => x.name)).map((r) => asNameBtn(r.n, c.g === r.n, today.has(r.n) ? ' her' : '')).join('') + asNameBtn(TEAM, c.g === TEAM, ' team');
   asUndoLbl(); asSpeedUpd(); undoPos();
   // video: lokalt klip direkte, skyklip via remoteBlobUrl (hentes én gang; aldrig direkte fra linket)
   const v = $('asV'), img = $('asImg'), ld = $('asLoad');
@@ -3223,11 +3245,22 @@ async function asShow(i) {
   if (nc && nc.remote) getAny(nc.id).then((f) => { if (f && f.url && !f.blob && asTok === tok) remoteBlobUrl(f); }).catch(() => {});
 }
 const asWait = () => asQ && performance.now() - (asQ.t0 || 0) < 400;
+function asWarn() {
+  const c = asQ?.q[asQ.i], n = c && jumps[c.id]?.n, bad = !!(asT && n && typeN(asT) && typeN(asT) !== n);
+  $('asWarn').hidden = !bad; if (bad) $('asWarn').textContent = `Appen talte ${nTxt(n)} i dette klip. Er det den rigtige springtype?`;
+}
+function asReceipt() {
+  const el = $('asRec'), L = asLast; el.hidden = !L; if (!L) return;
+  el.innerHTML = `<span>Sidste: kl. ${esc(clockOf(L.c.at))} · <b>${esc(L.g === TEAM ? 'Holdet' : ciName(L.g))}</b>${L.t ? ' · ' + esc(L.t) : ''}${L.l ? ' · ' + LAND[L.l] : ''}</span><button class="ghost">Ret</button>`;
+  el.querySelector('button').onclick = () => { const k = asQ ? asQ.q.indexOf(L.c) : -1; if (k >= 0) { asLast = null; asShow(k); } };
+}
+// type og landing gemmes også, når klippet springes over uden navn
+const asKeep = (c, g) => { if (c && g !== TEAM && (asT !== (jumps[c.id]?.t || '') || asLandV !== (jumps[c.id]?.l || 0))) juSet({ ...c, g }, { ...(g > 0 ? { g } : {}), t: asT, l: asLandV }); };
 function asPick(g) {
   const Q = asQ, c = Q && Q.q[Q.i];
   if (!c || asGone(c) || asWait()) return;
   const g0 = c.g || 0, i = Q.i;
-  if (g > 0 && (asType || asLandV)) juSet({ ...c, g }, { g, ...(asType ? { t: asType } : {}), ...(asLandV ? { l: asLandV } : {}) });
+  asKeep(c, g); asLast = { c, g, t: g > 0 ? asT : '', l: g > 0 ? asLandV : 0 };
   if (g0 !== g) {
     c.g = g; Q.hist.push({ t: 'g', c, g0, to: g });
     asSave(c.id, g).then((ok) => { if (ok === false) { c.g = g0; Q.hist = Q.hist.filter((h) => h.c !== c || h.t !== 'g'); if (asQ === Q && Q.i === i) asShow(i); } });
@@ -3249,12 +3282,17 @@ function asUndo() {
   while (Q.hist.length && Q.hist[Q.hist.length - 1].t === 'del' && !undoStack.includes(Q.hist[Q.hist.length - 1].o)) Q.hist.pop();
   const h = Q.hist[Q.hist.length - 1];
   if (!h) { asUndoLbl(); return; }
+  asLast = null; asShow.id = null;
   if (h.t === 'del') { undoEntry(h.o); return; } // onUndo viser klippet igen
   Q.hist.pop();
   h.c.g = h.g0; asSave(h.c.id, h.g0);
   asShow(Q.q.indexOf(h.c));
 }
 
+function mineDays(list) { // nyeste træning først; left = dage, til klippene slettes
+  const m = new Map(); list.forEach((c, i) => { const k = dayNum(c.at), g = m.get(k) || { k, at: c.at, l: [] }; g.l.push({ c, i }); m.set(k, g); });
+  return [...m.values()].sort((a, b) => b.k - a.k).map((g) => ({ ...g, left: Math.ceil((Math.min(...g.l.map((x) => +x.c.at)) + S.keepDays * 864e5 - Date.now()) / 864e5) }));
+}
 async function renderMine() {
   const w = $('mineWrap');
   clearTimeout(idleT);
@@ -3300,9 +3338,9 @@ async function renderMine() {
   const title = mineData?.name || S.roster.find((x) => x.n === mineG)?.name || 'Nr. ' + mineG;
   w.innerHTML = `<div class="row"><h2 style="flex:1">${esc(title)}: ${list.filter((c) => c.g !== TEAM && !c.team).length} spring</h2>${list.length > 1 ? `<button id="cmpBtn" class="${cmpPick ? 'on' : ''}">${cmpPick ? 'Vælg 2 klip …' : 'Sammenlign'}</button>` : ''}<button class="acc" id="mineOut">Log ud</button></div>
     <p class="muted">Klippene bliver slettet efter ${S.keepDays} dage. Tryk på et klip for at se det. Vælg 0,25× eller 0,5× for at se detaljerne, eller Mål for at gå billede for billede.</p>
-    ${mineOverview(list)}
-    ${list.length ? `<div class="grid">${list.map((c, i) => `<div class="clip"><button class="thumb" data-i="${i}" ${thumbCss(c.thumb)} aria-label="Afspil">${PLAY_SVG}<span>${num(c.dur)} s</span></button>
-      <div class="meta"><b>${esc(fmtTime(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${c.g === TEAM || c.team ? '<span class="tag">Holdets klip</span>' : ''}${maBadge(c.id)}</div></div>`).join('')}</div>` : '<div class="empty">Ingen spring endnu. Dine spring kommer her, når træneren har sat dit nummer på dem.</div>'}`;
+    ${list.length ? mineDays(list).map((G) => `<h3 class="dayh">${esc(trainHead(G.at))} · ${G.l.length} klip${G.left <= 3 ? ` <span class="warn">${G.left <= 0 ? 'Slettes i nat' : `Slettes om ${G.left} ${G.left === 1 ? 'dag' : 'dage'}`}</span>` : ''}</h3><div class="grid">${G.l.map(({ c, i }) => `<div class="clip"><button class="thumb" data-i="${i}" ${thumbCss(c.thumb)} aria-label="Afspil spring, ${esc(fmtTime(c.at))}">${PLAY_SVG}<span>${num(c.dur)} s</span></button>
+      <div class="meta"><b>${esc(fmtTime(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${c.g === TEAM || c.team ? '<span class="tag">Holdets klip</span>' : ''}${maBadge(c.id)}</div></div>`).join('')}</div>`).join('') : '<div class="empty">Ingen spring endnu. Dine spring kommer her, når træneren har sat dit navn på dem.</div>'}
+    ${mineOverview(list)}`;
   $('mineOut').onclick = () => mineLogout();
   if ($('cmpBtn')) $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; clearTimeout(idleT); renderMine(); };
   w.querySelectorAll('[data-i]').forEach((b) => {
@@ -3694,6 +3732,8 @@ async function setRec() {
   const off = S.clipOn === false ? ' · klip slået fra' : !preset().zones.length ? ' · intet felt, gemmer ikke spring' : '';
   $('recTxt').innerHTML = running ? `${off ? 'Live' : 'Optager'}<b class="warn">${off}</b> <span class="long">· ${todayCount} klip i dag</span>` : `Kamera slukket${off} <span class="long">· ${todayCount} klip i dag</span>`;
   $('recDot').classList.toggle('on', running && !off);
+  // kan læses på afstand, også når bjælken er skjult eller i fuld skærm
+  const bd = $('stBadge'); bd.hidden = !running; bd.classList.toggle('no', !!off); bd.textContent = off ? `GEMMER IKKE${off}`.replace(', gemmer ikke spring', '') : `Optager · ${todayCount} klip`;
 }
 setInterval(setRec, 5000);
 
@@ -4160,7 +4200,7 @@ function flJudge(G, T) {
 // Den startes af en træner, men kører færdig bag låsen: kodeskærmen viser kun, hvor langt den er.
 const AR_V = 2; // stiger, når metoden bliver bedre: klip i "Skal tjekkes" gennemgås så én gang til
 const ar = { wl: null, busy: false, left: 0, tot: 0, skip: new Set() };
-const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && !assigning && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
+const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
 async function arRun() {
   if (ar.busy || !trainerOk) return;
   ar.busy = true; let done = 0;
@@ -4462,7 +4502,9 @@ function daRows() { // rækker + klip uden navn (de tæller som spring, der mang
 }
 const daF1 = (k, v, l) => ` data-fk="${k}" data-fv="${esc(String(v))}" data-fl="${esc(l)}" role="button"`; // tryk på rækken viser klippene
 const daSus = (r) => r.e === 2 && !r.g && !r.t && !r.l; // appen fandt intet spring, og ingen har sat navn eller springtype på
-const daPanel = (cls, title, body, sub = '') => `<section class="gl ${cls}"><h3>${title}</h3>${sub ? `<p class="daSub">${sub}</p>` : ''}${body}</section>`;
+let daEmpty = [];
+const daPanel = (cls, title, body, sub = '') => { if (body.startsWith('<p class="daNone')) { daEmpty.push(title); return ''; } return daPanel1(cls, title, body, sub); }; // tomme paneler samles i én linje
+const daPanel1 = (cls, title, body, sub = '') => `<section class="gl ${cls}"><h3>${title}</h3>${sub ? `<p class="daSub">${sub}</p>` : ''}${body}</section>`;
 const daNone = (t) => `<p class="daNone">${t}</p>`;
 function daDraw() {
   const w = $('dataWrap'); if (!trainerOk || view !== 'data') return;
@@ -4494,7 +4536,7 @@ function daDraw() {
   const pLand = lt ? `<div class="daStack">${lc.map((n, i) => (n ? `<i class="l${i + 1}" style="flex:${n}"${daTip(`${LAND[i + 1]}: ${n} af ${lt}`)}></i>` : '')).join('')}</div><div class="daLeg">${lc.map((n, i) => `<span${n ? daF1('l', i + 1, LAND[i + 1]) + ' tabindex="0"' : ''}><i class="l${i + 1}"></i>${LAND[i + 1]} <b>${n}</b> · ${daPct(n, lt)} %</span>`).join('')}</div>` : daNone('Ingen landinger er vurderet endnu.');
   // hvem springer hvad
   const cols = ty.slice(0, 8).map((x) => x.t), cell = (g, t) => rows.filter((r) => r.g === g && r.t === t), cm = Math.max(1, ...gs.flatMap((g) => cols.map((t) => cell(g, t).length)));
-  const pMat = gs.length && cols.length ? `<div class="seg daSeg" role="group" aria-label="Vis i tabellen">${seg('m', 'n', 'Antal')}${seg('m', 'p', '% stået')}</div><div class="daScroll"><table class="daMat"><thead><tr><th>Gymnast</th>${cols.map((t) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${gs.map((g) => `<tr><th><button class="ghost" data-dg="${g}">${esc(ciName(g))}</button></th>${cols.map((t) => { const l = cell(g, t), s = daStood(l), v = daF.m === 'n' ? l.length : s.p; return `<td style="--q:${!l.length || v == null ? 0 : daF.m === 'n' ? 0.15 + 0.6 * (v / cm) : 0.15 + 0.6 * (v / 100)}"${l.length ? daTip(`${ciName(g)}, ${t}: ${l.length} spring, ${s.v} vurderet${s.p != null ? `, ${s.p} % stået` : ''}`) : ''}>${!l.length ? '' : v == null ? '–' : daF.m === 'n' ? v : v + ' %'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>${daF.m === 'p' ? `<p class="daSub">– betyder færre end ${daMin} vurderede spring.</p>` : ''}` : daNone('Kræver navn og springtype på klippene.');
+  const pMat = gs.length && cols.length ? `<div class="seg daSeg" role="group" aria-label="Vis i tabellen">${seg('m', 'n', 'Antal')}${seg('m', 'p', '% stået')}</div><div class="daScroll"><table class="daMat"><thead><tr><th>Gymnast</th>${cols.map((t) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${gs.map((g) => `<tr><th><button class="ghost" data-dg="${g}">${esc(ciName(g))}</button></th>${cols.map((t) => { const l = cell(g, t), s = daStood(l), v = daF.m === 'n' ? l.length : s.p; return `<td style="--q:${!l.length || v == null ? 0 : daF.m === 'n' ? 0.15 + 0.6 * (v / cm) : 0.15 + 0.6 * (v / 100)}"${l.length ? daF1('t', t, `${ciName(g)}, ${t}`) + ` data-fg="${g}"` + daTip(`${ciName(g)}, ${t}: ${l.length} spring, ${s.v} vurderet${s.p != null ? `, ${s.p} % stået` : ''}`) : ''}>${!l.length ? '' : v == null ? '–' : daF.m === 'n' ? v : v + ' %'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>${daF.m === 'p' ? `<p class="daSub">– betyder færre end ${daMin} vurderede spring.</p>` : ''}` : daNone('Kræver navn og springtype på klippene.');
   // antal pr. gymnast mod eget gennemsnit
   const lRows = base.filter((r) => daDay(r) === last && r.g > 0), lg = [...new Set(lRows.map((r) => r.g))].map((g) => { const n = lRows.filter((r) => r.g === g).length, own = base.filter((r) => r.g === g && daDay(r) !== last), od = [...new Set(own.map(daDay))].sort((a, b) => b - a).slice(0, 4); return { g, n, k: od.length, avg: od.length ? own.filter((r) => od.includes(daDay(r))).length / od.length : null }; }).sort((a, b) => b.n - a.n), lm = Math.max(1, ...lg.map((x) => Math.max(x.n, x.avg || 0)));
   const pLoad = lg.length ? `<div class="daH load">${lg.map((x) => `<div${daTip(`${ciName(x.g)}: ${x.n} spring${x.avg != null ? `, eget gennemsnit ${da1(x.avg)} over ${x.k} træning${x.k > 1 ? 'er' : ''}` : ', første træning med data'}`)}><span>${esc(ciName(x.g))}</span><i><u style="width:${(x.n / lm) * 100}%"></u>${x.avg != null ? `<s style="left:${(x.avg / lm) * 100}%"></s>` : ''}</i><b>${x.n}</b><small>${x.avg != null ? `snit ${da1(x.avg)}` : ''}</small></div>`).join('')}</div>` : daNone('Kræver navn på klippene.');
@@ -4509,24 +4551,26 @@ function daDraw() {
   // hvad mangler
   const nT = rows.filter((r) => r.t).length, bar = (l, n) => `<div><span>${l}</span><i><u style="width:${rows.length ? (n / rows.length) * 100 : 0}%"></u></i><b>${n}/${rows.length}</b></div>`;
   const todo = daClips.filter((c) => rows.some((r) => r.id === c.id && r.g && (!r.t || !r.l)));
-  const pMiss = rows.length ? `<div class="daH mis">${bar('Navn', named)}${bar('Springtype', nT)}${bar('Landing', lt)}${bar('Luftid', air.length)}</div><div class="row">${un && daClips.some((c) => !c.g) ? '<button class="acc" id="daName">Sæt navne</button>' : ''}${todo.length ? `<button id="daReg">Sæt spring og landing (${todo.length})</button>` : ''}</div>` : daNone('Ingen spring i perioden.');
+  const pMiss = rows.length ? `<div class="daH mis">${bar('Navn', named)}${bar('Springtype', nT)}${bar('Landing', lt)}${bar('Luftid', air.length)}</div><div class="row">${todo.length ? `<button id="daReg">Sæt spring og landing (${todo.length})</button>` : ''}</div>` : daNone('Ingen spring i perioden.');
+  daEmpty = [];
   const tr = w.querySelector('.daScroll')?.scrollLeft || 0, open = !!w.querySelector('details')?.open;
   w.innerHTML = `<div class="daHead"><h2>Analyse</h2><span class="muted">${esc(perName[0].toUpperCase() + perName.slice(1))}</span><span class="muted arTxt" role="status"></span></div>
-    ${sus.length ? `<div class="gl daSus"><p><b>${sus.length} klip skal tjekkes.</b> Appen fandt ikke et spring i dem. De tæller ikke med, før de får navn eller springtype. Der kan være rigtige spring imellem.</p><button class="acc" id="daSusB">Tjek dem</button></div>` : ''}
+    ${sus.length || (un && daClips.some((c) => !c.g)) ? `<div class="gl daSus"><p>${sus.length ? `<b>${sus.length} klip skal tjekkes.</b> Appen fandt ikke et spring i dem, og de tæller ikke med endnu. ` : ''}${un ? `<b>${un} spring mangler navn.</b>` : ''}</p><button class="acc" id="daTidy">Ryd op</button></div>` : ''}
     <div class="gl daFil"><div class="seg" role="group" aria-label="Periode">${seg('per', 'last', 'Seneste')}${seg('per', '14', '14 dage')}${seg('per', '31', '31 dage')}</div>
       <select id="daG" aria-label="Gymnast"><option value="all">Alle gymnaster</option>${S.roster.filter((r) => r.name || all.some((x) => x.g === r.n)).map((r) => `<option value="${r.n}"${daF.g === String(r.n) ? ' selected' : ''}>${esc(gName(r.n))}</option>`).join('')}</select>
       <select id="daD" aria-label="Redskab"><option value="all">Alle redskaber</option>${ds.map((d) => `<option${daF.d === d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
-    <div class="daKs">${kpi(rows.length, 'spring', pr ? dif(rows.length, pr.length) : '')}${daF.g === 'all' ? kpi(gs.length, 'gymnaster', pr ? dif(gs.length, ng(pr)) : '') : ''}${daF.g === 'all' ? kpi(gs.length ? da1(named / gs.length) : '–', 'spring pr. gymnast') : kpi(tm.size, 'springtyper')}${kpi(st.p != null ? st.p + ' %' : '–', `stået${st.v ? ` af ${st.v} vurderede` : ''}`, pr ? dif(st.p, daStood(pr).p, ' point') : '')}${kpi(air.length ? maTxt(median(air.map((r) => r.a))) : '–', `luftid, midterste${air.length ? ` af ${air.length}` : ''}`)}</div>
+    <div class="daKs">${kpi(rows.length, 'spring', pr ? dif(rows.length, pr.length) : '')}${daF.g === 'all' ? kpi(gs.length, 'gymnaster', pr ? dif(gs.length, ng(pr)) : '') : ''}${daF.g === 'all' ? '' : kpi(tm.size, 'springtyper')}${kpi(st.p != null ? st.p + ' %' : '–', `stået${st.v ? ` af ${st.v} vurderede` : ''}`, pr ? dif(st.p, daStood(pr).p, ' point') : '')}${kpi(air.length ? maTxt(median(air.map((r) => r.a))) : '–', `luftid, midterste${air.length ? ` af ${air.length}` : ''}`)}</div>
     <div class="daGrid">
-      ${daPanel('w7', 'Spring pr. træning', pDays, 'De seneste 12 træninger')}
-      ${daPanel('w5', 'Mangler data', pMiss, 'Analysen bliver kun så god som registreringen')}
-      ${daPanel('w7', 'Springtyper', pTypes, noT && ty.length ? `${noT} spring uden springtype er ikke med` : '')}
+      ${daPanel('w12', 'Hvem springer hvad', pMat, 'Tryk på et felt for at se klippene')}
+      ${daPanel('w7', 'Springtyper', pTypes, noT && ty.length ? `${noT} spring uden springtype er ikke med. Tryk på en række for at se klippene.` : 'Tryk på en række for at se klippene.')}
       ${daPanel('w5', 'Landinger', pLand)}
-      ${daPanel('w12', 'Saltoer', pSal, 'Talt af appen ud fra videoen. Kan tage fejl. Tryk på en række for at se klippene.')}
-      ${daPanel('w12', 'Hvem springer hvad', pMat)}
-      ${daPanel('w7', 'Spring pr. gymnast', pLoad, `${last ? esc(trainName(dayAt(last), true)) : 'Seneste træning'}. Stregen er hendes eget gennemsnit af op til 4 træninger før. Tallet viser mængde, ikke skadesrisiko.`)}
+      ${daPanel('w7', 'Saltoer', pSal, 'Talt af appen ud fra videoen. Kan tage fejl. Tryk på en række for at se klippene.')}
+      ${daPanel('w5', 'Mangler data', pMiss, 'Analysen bliver kun så god som registreringen')}
+      ${daPanel('w7', 'Spring pr. træning', pDays, 'De seneste 12 træninger')}
       ${daPanel('w5', 'Nyt i perioden', pNew, 'Første gang i de data, der er registreret')}
+      ${daPanel('w7', 'Spring pr. gymnast', pLoad, `${last ? esc(trainName(dayAt(last), true)) : 'Seneste træning'}. Stregen er hendes eget gennemsnit af op til 4 træninger før. Tallet viser mængde, ikke skadesrisiko.`)}
       ${daPanel('w12', 'Luftid over tid', pAir, 'Gennemsnit pr. træning. Kun spring, der er målt.')}
+      ${daEmpty.length ? `<section class="gl w12 daEm"><h3>Kommer, når der er data</h3><p class="daSub">${daEmpty.join(' · ')}</p><p class="daNone">Sæt navn, springtype og landing på klippene med Ryd op.</p></section>` : ''}
       <section class="gl w12"><details${open ? ' open' : ''}><summary>Springtyper, eksport og sletning</summary>
         <label>Springtyper, én pr. linje<textarea id="daTy" rows="8">${esc(juTypes().join('\n'))}</textarea></label><div class="row"><button id="daTyS">Gem listen</button></div>
         <div class="row"><button id="daCsv">Hent data som regneark (CSV)</button></div><p class="daSub">Filen indeholder navne. Del den kun med holdets trænere.</p>
@@ -4541,11 +4585,10 @@ function daDraw() {
   w.querySelectorAll('[data-dg]').forEach((b) => (b.onclick = () => { daF.g = b.dataset.dg; $('data').scrollTop = 0; daDraw(); }));
   arShow();
   w.querySelectorAll('[data-fk]').forEach((b) => {
-    b.onclick = () => { clipsF.f = { k: b.dataset.fk, v: b.dataset.fk === 't' ? b.dataset.fv : +b.dataset.fv, l: b.dataset.fl, d: daF.d, from: daF.per === 'last' ? 0 : Date.now() - lim * 864e5 }; clipsF.sus = false; selMode = false; clipsF.day = daF.per === 'last' && last ? last : 'all'; clipsF.g = daF.g; $('clipsWrap').dataset.unk = '0'; $('clips').scrollTop = 0; show('clips'); };
+    b.onclick = () => { clipsF.f = { k: b.dataset.fk, v: b.dataset.fk === 't' ? b.dataset.fv : +b.dataset.fv, l: b.dataset.fl, d: daF.d, from: daF.per === 'last' ? 0 : Date.now() - lim * 864e5 }; clipsF.sus = false; selMode = false; clipsF.day = daF.per === 'last' && last ? last : 'all'; clipsF.g = b.dataset.fg || daF.g; $('clipsWrap').dataset.unk = '0'; $('clips').scrollTop = 0; show('clips'); };
     b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } };
   });
-  if ($('daSusB')) $('daSusB').onclick = () => { clipsF.f = null; clipsF.sus = true; clipsF.day = 'all'; clipsF.g = 'all'; $('clipsWrap').dataset.unk = '0'; selMode = true; selIds.clear(); show('clips'); };
-  if ($('daName')) $('daName').onclick = () => { clipsF.f = null; clipsF.day = daF.per === 'last' && last ? last : 'all'; keepTrainer = true; show('clips'); renderAssign(0); };
+  if ($('daTidy')) $('daTidy').onclick = () => { const d = daF.per === 'last' && last ? last : 'all'; clipPool = daClips; keepTrainer = true; show('clips'); tidyGo(d); };
   if ($('daReg')) $('daReg').onclick = () => { plList = todo.slice().sort((a, b) => a.at - b.at); clipPool = daClips; plCoach = true; plOpen(plList[0]); };
   $('daTyS').onclick = () => { S.types = [...new Set($('daTy').value.split('\n').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 60); save(); $('daTyS').focus(); $('daTyS').blur(); toast('Listen er gemt på denne enhed'); daDraw(); };
   $('daCsv').onclick = () => daCsv(rows);
@@ -4576,6 +4619,23 @@ function daCsv(rows) {
   ['pointerover', 'click', 'focusin'].forEach((n) => $('data').addEventListener(n, show1)); $('data').addEventListener('pointerleave', hide); $('data').addEventListener('scroll', hide, { passive: true });
 })();
 juLoad();
+
+// ---------- Dialoger: siden bagved kan ikke nås med tastatur, Esc lukker, og fokus går tilbage ----------
+(() => {
+  const D = [['gate', () => $('gateNo').click(), 'Kode'], ['cmp', () => $('cmpClose').click(), 'Sammenlign'], ['player', () => (dw.on ? dwSet(false) : $('plClose').click()), 'Afspiller'], ['ci', () => $('ciClose').click(), 'Indtjekning']];
+  const open = () => D.filter(([id]) => !$(id).hidden); let back = null, was = '';
+  const upd = () => {
+    const o = open(), k = o.map((x) => x[0]).join(); if (k === was) return;
+    if (!was) { const a = document.activeElement; back = a && a !== document.body ? { el: a, id: a.closest?.('[data-id]')?.dataset.id } : null; }
+    const grew = o.length && !was.split(',').includes(o[0][0]); was = k;
+    document.querySelectorAll('header, main').forEach((e) => { e.inert = !!o.length; });
+    D.forEach(([id]) => { if (!$(id).hidden) $(id).inert = o[0][0] !== id; });
+    if (grew) { const b = $(o[0][0]); if (!b.contains(document.activeElement)) (o[0][0] === 'player' ? $('plPlay') : b.querySelector('input, button:not([hidden]):not([disabled])'))?.focus({ preventScroll: true }); }
+    else if (!o.length && back) { const el = back.el.isConnected ? back.el : back.id && document.querySelector(`[data-id="${CSS.escape(back.id)}"] .thumb`); el?.focus({ preventScroll: true }); back = null; }
+  };
+  D.forEach(([id, , l]) => { $(id).setAttribute('role', 'dialog'); $(id).setAttribute('aria-modal', 'true'); $(id).setAttribute('aria-label', l); new MutationObserver(upd).observe($(id), { attributes: true, attributeFilter: ['hidden'] }); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const o = open(); if (o.length) { e.preventDefault(); o[0][1](); } });
+})();
 
 // til test
 window.__springklip = { tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fl: { read: flRead, find: flFind, spin: flSpin, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
