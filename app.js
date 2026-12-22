@@ -1350,7 +1350,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222033000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222040000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -2884,7 +2884,8 @@ async function renderClips() {
   const unkAll = list.filter((c) => !c.g).length, unkN = selT ? selT.u : unkAll;
   const susOf = (c) => { const x = jumps[c.id]; return !!x && !x.x && !c.g && daSus(x); }, susN = list.filter(susOf).length;
   if (clipsF.sus && !susN) clipsF.sus = false;
-  const shown = list.filter((c) => (!clipsF.sus || susOf(c)) && (!onlyUnk || !c.g) && (clipsF.g === 'all' || c.g === +clipsF.g)
+  const F = clipsF.f, fOf = (c) => { const x = jumps[c.id] && !jumps[c.id].x ? jumps[c.id] : {}; return (F.d === 'all' || (c.d || '') === F.d) && c.at >= F.from && c.g !== TEAM && (F.k === 'n' ? (x.n || 0) === F.v && !susOf(c) : x[F.k] === F.v); };
+  const shown = list.filter((c) => (!F || fOf(c)) && (!clipsF.sus || susOf(c)) && (!onlyUnk || !c.g) && (clipsF.g === 'all' || c.g === +clipsF.g)
     && (sel === 'all' || dayNum(c.at) === sel));
   plList = shown;
   for (const id of [...selIds]) if (!shown.some((c) => c.id === id)) selIds.delete(id);
@@ -2897,7 +2898,7 @@ async function renderClips() {
       <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
         <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode && !clipsF.sus ? 'Vælg' : 'Afspil'}">${selMode && !clipsF.sus ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>${selMode && clipsF.sus ? `<button class="pick" data-pick="${esc(c.id)}" aria-label="Vælg klippet"><i class="chk" aria-hidden="true"></i></button>` : ''}
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
-          <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${jumps[c.id]?.n ? `<span class="tag">Bud: ${nTxt(jumps[c.id].n)}</span>` : c.g !== TEAM && !c.g && jumps[c.id]?.e === 2 && !jumps[c.id].t ? '<span class="tag">Skal tjekkes</span>' : ''}
+          <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${jumps[c.id]?.n ? `<span class="tag">Bud: ${bidTxt(jumps[c.id])}</span>` : c.g !== TEAM && !c.g && jumps[c.id]?.e === 2 && !jumps[c.id].t ? '<span class="tag">Skal tjekkes</span>' : ''}
           <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
           <button class="bad ghost" data-del="${esc(c.id)}">Slet</button></div></div>`;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
@@ -2910,12 +2911,13 @@ async function renderClips() {
       <button id="ovBtn" class="${clipsF.ov ? 'on' : ''}" aria-pressed="${!!clipsF.ov}"${selT ? '' : ' disabled'}>Overblik</button>
       <button id="lockBtn" class="ghost">Lås</button></div>
     ${list.length ? `<div class="trains" id="trains" role="group" aria-label="Træning">${chip('all', 'Alle', list.length, unkAll)}${trains.map((t) => chip(t.k, trainName(t.at, true), t.n, t.u)).join('')}</div>` : ''}
+    ${F ? `<div class="row fRow"><button id="fClr" class="on">Viser kun: ${esc(F.l)} ✕</button><button id="fBack">Tilbage til Analyse</button></div>` : ''}
     <div id="ovBox"></div>
     <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select>
       <span class="muted">${shown.length} ${clipsF.g !== 'all' || onlyUnk ? `af ${selT ? selT.n : list.length} ` : ''}klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}</span></div>
     <p class="muted"><span class="arTxt" role="status"></span> ${clipsF.sus ? '<b style="color:var(--ink)">Appen fandt ikke et spring i disse klip. Se dem, før du sletter: der kan være rigtige spring imellem.</b> ' : ''}${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ` <b style="color:var(--ink)">${clipsF.sus ? 'Tryk på billedet for at se klippet, og på cirklen for at vælge det.' : 'Tryk på klippene for at vælge dem.'}</b>` : ''}</p>
     ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid${selMode && !clipsF.sus ? ' picking' : ''}">${g.l.map(card).join('')}</div>`).join('')
-      : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}
+      : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : F ? 'Ingen videoer at vise. De slettes efter ' + S.keepDays + ' dage, men tallene bliver i Analyse.' : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}
     ${selMode ? `<div class="selBar" id="selBar"><b id="selN"></b><button id="selAll">Vælg alle ${shown.length}</button>
       <select id="selG" aria-label="Sæt navn på de valgte"><option value="">Sæt navn …</option>${gOpts(-99).replace(' selected', '')}</select>
       <button id="selDel" class="bad">Slet</button><button id="selEnd" class="acc">Færdig</button></div>` : ''}`;
@@ -2928,7 +2930,8 @@ async function renderClips() {
   $('unkBtn').onclick = () => { w.dataset.unk = onlyUnk ? '0' : '1'; renderClips(); };
   $('fG').onchange = (e) => { clipsF.g = e.target.value; renderClips(); };
   if ($('assignBtn')) $('assignBtn').onclick = () => { selMode = false; selIds.clear(); clipsF.day = sel; renderAssign(0); };
-  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.sus = !clipsF.sus; selMode = clipsF.sus; selIds.clear(); if (clipsF.sus) { clipsF.day = 'all'; clipsF.g = 'all'; w.dataset.unk = '0'; } renderClips(); };
+  if ($('fClr')) { $('fClr').onclick = () => { clipsF.f = null; renderClips(); }; $('fBack').onclick = () => { clipsF.f = null; show('data'); }; }
+  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.f = null; clipsF.sus = !clipsF.sus; selMode = clipsF.sus; selIds.clear(); if (clipsF.sus) { clipsF.day = 'all'; clipsF.g = 'all'; w.dataset.unk = '0'; } renderClips(); };
   arRun(); arShow();
   $('ovBtn').onclick = () => { clipsF.ov = !clipsF.ov; renderClips(); };
   $('ovBox').onclick = (e) => { const b = e.target.closest('[data-ovg]'); if (b) { clipsF.g = b.dataset.ovg; renderClips().then(() => $('fG')?.scrollIntoView({ block: 'start' })); } };
@@ -3185,7 +3188,7 @@ async function asShow(i) {
   if (w.querySelector('.asWrap').dataset.id !== c.id) { asLandV = jumps[c.id]?.l || 0; asLandUpd(); }
   w.querySelector('.asWrap').dataset.id = c.id; // hvilket klip der vises (til test og fejlsøgning)
   const vis = Q.q.filter((x) => !asGone(x)), pos = vis.indexOf(c) + 1, left = vis.filter((x) => !x.g).length;
-  $('asInfo').textContent = `${Q.sel === 'all' ? fmtTime(c.at) : 'kl. ' + clockOf(c.at)} · ${pos} af ${vis.length} · ${left} uden navn${c.tag ? ' · Skilt ' + c.tag : ''}${c.d ? ' · ' + c.d : ''}${jumps[c.id]?.n ? ` · Appens bud: ${nTxt(jumps[c.id].n)}` : jumps[c.id]?.e === 2 ? ' · Måske ikke et spring' : ''}`;
+  $('asInfo').textContent = `${Q.sel === 'all' ? fmtTime(c.at) : 'kl. ' + clockOf(c.at)} · ${pos} af ${vis.length} · ${left} uden navn${c.tag ? ' · Skilt ' + c.tag : ''}${c.d ? ' · ' + c.d : ''}${jumps[c.id]?.n ? ` · Appens bud: ${bidTxt(jumps[c.id])}` : jumps[c.id]?.e === 2 ? ' · Måske ikke et spring' : ''}`;
   $('asType').innerHTML = typeOpts(asType, 'Springtype: ikke valgt', jumps[c.id]?.n);
   $('asProgI').style.width = `${vis.length ? Math.round(((vis.length - left) / vis.length) * 100) : 100}%`;
   $('asPrev').disabled = asPrevAny(i) < 0;
@@ -3738,7 +3741,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222033000';
+const APP_VERSION = '20261222040000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4112,18 +4115,21 @@ function flSpin(G, T, b) {
     out.push({ t: T[i], th: 0.5 * Math.atan2(2 * xy, xx - yy), e: Math.hypot(xx - yy, 2 * xy) / (xx + yy || 1) });
   }
   if (out.length < 10) return null;
+  // længde i forhold til bredde midt i springet: strakt 4,1-4,7 og samlet 2,1 på fem spring med facit (kun ét af dem samlet)
+  const T0 = T[b.lo], D0 = T[b.hi] - T0, el = out.filter((o) => o.t > T0 + 0.2 * D0 && o.t < T0 + 0.75 * D0).map((o) => Math.sqrt((1 + o.e) / Math.max(0.01, 1 - o.e))), form = median(el);
   const fit = [];
   for (let v = -4; v <= 4; v += 0.02) { if (Math.abs(v) < 0.4) continue; let re = 0, im = 0, ww = 0; for (const o of out) { const q = 2 * (o.th - 2 * Math.PI * v * o.t); re += o.e * Math.cos(q); im += o.e * Math.sin(q); ww += o.e; } fit.push([v, Math.hypot(re, im) / (ww || 1)]); }
   fit.sort((x, y) => y[1] - x[1]);
   const [v, q] = fit[0], alt = fit.find((x) => Math.abs(x[0] - v) > 0.6)[1];
-  return { v: Math.abs(v), q, alt };
+  return { v: Math.abs(v), q, alt, form };
 }
 // e: 1 = spring fundet, 2 = tjek klippet (intet spring fundet, eller banen drejer ikke). n: saltoer, 0 = ved det ikke
 function flJudge(G, T) {
   const f = flFind(G, T); if (!f) return { e: 2, n: 0 };
   const s = flSpin(G, T, f.raw); if (!s || s.v < 0.68 || s.q < 0.58) return { e: 2, n: 0 };
   const n = Math.round(s.v * (f.raw.b - f.raw.a) + 0.2);
-  return { e: 1, n: f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 4 ? n : 0 };
+  const ok = f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 4;
+  return { e: 1, n: ok ? n : 0, h: ok ? (s.form >= 3.6 ? 1 : s.form <= 2.15 ? 2 : 3) : 0 };
 }
 // Automatisk gennemgang: ét klip ad gangen, når Klip eller Analyse er fremme, kameraet er slukket, og ingen rører skærmen.
 // Den startes af en træner, men kører færdig bag låsen: kodeskærmen viser kun, hvor langt den er.
@@ -4133,7 +4139,7 @@ async function arRun() {
   if (ar.busy || !trainerOk) return;
   ar.busy = true; let done = 0;
   try {
-    const todo = (await liveClips()).filter((c) => c.g !== TEAM && !jumps[c.id]?.e && !jumps[c.id]?.x && !ar.skip.has(c.id) && c.at > Date.now() - JU_KEEP && !/^Holdomgang/.test(c.d || ''));
+    const todo = (await liveClips()).filter((c) => c.g !== TEAM && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h)) && !jumps[c.id]?.x && !ar.skip.has(c.id) && c.at > Date.now() - JU_KEEP && !/^Holdomgang/.test(c.d || ''));
     ar.tot = todo.length; ar.left = todo.length;
     for (const c of todo) {
       arShow(); while (!arOk()) await sleep(700);
@@ -4142,7 +4148,7 @@ async function arRun() {
       let j = null, u = null; const stop = () => running || document.hidden || !(view === 'clips' || view === 'data');
       try { const full = await getAny(c.id), bl = full && (await plBlobFor(full)); if (bl) { u = URL.createObjectURL(bl); const d = await flRead(u, stop); if (d) { await sleep(0); j = flJudge(d.G, d.T); } } } catch (e) { console.warn('gennemgang', e); }
       if (u) URL.revokeObjectURL(u);
-      if (j && !delPend.has(c.id) && !delDone.has(c.id)) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, ...(jumps[c.id] ? {} : { g: now1.g > 0 ? now1.g : 0 }) }); } else if (!j && !stop()) ar.skip.add(c.id);
+      if (j && !delPend.has(c.id) && !delDone.has(c.id)) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, h: j.h || 0, ...(jumps[c.id] ? {} : { g: now1.g > 0 ? now1.g : 0 }) }); } else if (!j && !stop()) ar.skip.add(c.id);
       if (j) done++;
       ar.left--; await sleep(50);
     }
@@ -4153,6 +4159,16 @@ function arShow() {
   if (pin && !pin.querySelector('.arTxt')) pin.insertAdjacentHTML('beforeend', '<p class="muted arTxt" role="status"></p>');
   document.querySelectorAll('.arTxt').forEach((el) => { el.textContent = ar.busy && ar.left ? `Gennemgår klip ${ar.tot - ar.left + 1} af ${ar.tot} …` : ''; }); }
 const nTxt = (n) => `${n} ${n === 1 ? 'salto' : 'saltoer'}`;
+const bidTxt = (r) => nTxt(r.n) + (r.h === 1 ? ', strakt' : r.h === 2 ? ', samlet' : '');
+// Skruer kan ikke måles i videoen (prøvet 22/12: kroppens bredde gav intet signal). I stedet: den springtype, træneren oftest har valgt
+// til spring med samme antal saltoer og samme form, først for gymnasten selv (mindst 2 gange), ellers for holdet (mindst 3).
+function typeBid(id, g) {
+  const r = jumps[id]; if (!r || !r.n || r.t) return null;
+  const l = Object.entries(jumps).filter(([k, x]) => k !== id && !x.x && x.t && typeN(x.t) === r.n && !(r.h < 3 && x.h && x.h < 3 && x.h !== r.h)).map(([, x]) => x);
+  const top = (m, min) => { const c = new Map(); m.forEach((x) => c.set(x.t, (c.get(x.t) || 0) + 1)); const [a, b] = [...c].sort((x, y) => y[1] - x[1]); return a && a[1] >= min && (!b || a[1] > b[1]) ? { t: a[0], k: a[1] } : null; };
+  const own = g > 0 && top(l.filter((x) => x.g === g), 2); if (own) return { ...own, who: 'hende' };
+  const team = top(l, 3); return team ? { ...team, who: 'holdet' } : null;
+}
 async function maFind() {
   const c = plClip, tok = ++ma.tok; if (!c) return;
   plV.pause(); ma.sg = null; ma.busy = true; ma.note = ''; maShow();
@@ -4327,7 +4343,7 @@ function juLoad() {
     if (o && typeof o === 'object') for (const [k, r] of Object.entries(o)) if (r && isFinite(r.at) && r.at > Date.now() - JU_KEEP && isFinite(r.g)) jumps[k] = juClean(r);
   } catch { jumps = {}; }
 }
-const juClean = (r) => ({ g: +r.g || 0, at: +r.at, d: String(r.d || '').slice(0, 60), t: String(r.t || '').slice(0, 60), l: [1, 2, 3].includes(+r.l) ? +r.l : 0, a: +r.a > 0 && +r.a <= MA_MAX ? +r.a : 0, e: [1, 2].includes(+r.e) ? +r.e : 0, n: [1, 2, 3, 4].includes(+r.n) ? +r.n : 0, u: +r.u || 0, s: r.s ? 1 : 0, x: r.x ? 1 : 0 });
+const juClean = (r) => ({ g: +r.g || 0, at: +r.at, d: String(r.d || '').slice(0, 60), t: String(r.t || '').slice(0, 60), l: [1, 2, 3].includes(+r.l) ? +r.l : 0, a: +r.a > 0 && +r.a <= MA_MAX ? +r.a : 0, e: [1, 2].includes(+r.e) ? +r.e : 0, n: [1, 2, 3, 4].includes(+r.n) ? +r.n : 0, h: [1, 2, 3].includes(+r.h) ? +r.h : 0, u: +r.u || 0, s: r.s ? 1 : 0, x: r.x ? 1 : 0 });
 const juSave = () => { try { localStorage.setItem(JU_KEY, JSON.stringify(jumps)); } catch { toast('Springdata kunne ikke gemmes'); } };
 let juT = 0;
 const juLater = () => { clearTimeout(juT); juT = setTimeout(juSync, 1500); };
@@ -4357,19 +4373,19 @@ async function juSync() {
   try {
     const rem = new Map();
     for (let from = 0; from < 40000; from += 1000) {
-      const { data, error } = await sb.from('jumps').select('id, g, at, d, type, landing, air, seen, saltos, updated_at').order('id', { ascending: true }).range(from, from + 999);
+      const { data, error } = await sb.from('jumps').select('id, g, at, d, type, landing, air, seen, saltos, shape, updated_at').order('id', { ascending: true }).range(from, from + 999);
       if (error) { if (!netMsg(error)) juCloud = false; return; } // tabellen findes ikke, eller nettet er væk: behold det lokale
       (data || []).forEach((r) => rem.set(r.id, r));
       if (!data || data.length < 1000) break;
     }
     juCloud = true;
-    for (const [id, r] of rem) { const l = jumps[id], u = Date.parse(r.updated_at) || 0; if (!l || l.s || l.u < u) jumps[id] = juClean({ g: r.g, at: Date.parse(r.at), d: r.d, t: r.type, l: r.landing, a: r.air, e: r.seen, n: r.saltos, u, s: 1 }); }
+    for (const [id, r] of rem) { const l = jumps[id], u = Date.parse(r.updated_at) || 0; if (!l || l.s || l.u < u) jumps[id] = juClean({ g: r.g, at: Date.parse(r.at), d: r.d, t: r.type, l: r.landing, a: r.air, e: r.seen, n: r.saltos, h: r.shape, u, s: 1 }); }
     for (const [id, l] of Object.entries(jumps)) if (l.s && !rem.has(id)) delete jumps[id]; // slettet på en anden enhed
     const gone = Object.keys(jumps).filter((id) => jumps[id].x), up = Object.entries(jumps).filter(([, r]) => !r.s && !r.x);
     for (let i = 0; i < gone.length; i += 100) { const ids = gone.slice(i, i + 100); const { error } = await sb.from('jumps').delete().in('id', ids); if (!error) ids.forEach((id) => delete jumps[id]); }
     for (let i = 0; i < up.length; i += 200) {
       const part = up.slice(i, i + 200), sent = part.map(([id, r]) => [id, r.u]);
-      const { error } = await sb.from('jumps').upsert(part.map(([id, r]) => ({ id, g: r.g, at: new Date(r.at).toISOString(), d: r.d || null, type: r.t || null, landing: r.l || null, air: r.a || null, seen: r.e || null, saltos: r.n || null, updated_at: new Date(r.u).toISOString() })));
+      const { error } = await sb.from('jumps').upsert(part.map(([id, r]) => ({ id, g: r.g, at: new Date(r.at).toISOString(), d: r.d || null, type: r.t || null, landing: r.l || null, air: r.a || null, seen: r.e || null, saltos: r.n || null, shape: r.h || null, updated_at: new Date(r.u).toISOString() })));
       if (!error) sent.forEach(([id, u]) => { if (jumps[id] && jumps[id].u === u) jumps[id].s = 1; });
     }
     juSave();
@@ -4389,10 +4405,12 @@ function juBar() {
   const c = plClip, on = plCoach && trainerOk && !document.body.classList.contains('gymnast') && !!c?.id && c.g !== TEAM;
   $('juBar').hidden = !on; if (!on) return;
   const r = jumps[c.id] && !jumps[c.id].x ? jumps[c.id] : {};
-  $('juType').innerHTML = typeOpts(r.t, 'Springtype …', r.n); $('juN').textContent = r.n ? `Appens bud: ${nTxt(r.n)}` : r.e === 2 ? 'Appen fandt intet sikkert spring' : '';
+  $('juType').innerHTML = typeOpts(r.t, 'Springtype …', r.n); const tb = typeBid(c.id, c.g); $('juBid').hidden = !tb; if (tb) { $('juBid').dataset.t = tb.t; $('juBid').textContent = `Vælg ${tb.t}`; $('juBid').title = `Valgt ${tb.k} gange før til ${tb.who}`; }
+  $('juN').textContent = r.n ? `Appens bud: ${bidTxt(r)}${tb ? `. Oftest valgt før til ${tb.who}:` : ''}` : r.e === 2 ? 'Appen fandt intet sikkert spring' : '';
   $('juLand').querySelectorAll('[data-l]').forEach((b) => { const o = +b.dataset.l === r.l; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); });
 }
 $('juType').onchange = (e) => { if (plClip) { juSet(plClip, { t: e.target.value }); juBar(); } };
+$('juBid').onclick = () => { if (plClip && $('juBid').dataset.t) { juSet(plClip, { t: $('juBid').dataset.t }); juBar(); } };
 $('juLand').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b || !plClip) return; const l = +b.dataset.l; juSet(plClip, { l: jumps[plClip.id]?.l === l ? 0 : l }); juBar(); };
 
 // ---------- Analyse (træner) ----------
@@ -4415,6 +4433,7 @@ function daRows() { // rækker + klip uden navn (de tæller som spring, der mang
   for (const c of daClips) if (!has.has(c.id) && !delPend.has(c.id) && !delDone.has(c.id)) l.push({ id: c.id, g: c.g || 0, at: c.at, d: c.d || '', t: '', l: 0, a: 0 });
   return l.sort((a, b) => a.at - b.at);
 }
+const daF1 = (k, v, l) => ` data-fk="${k}" data-fv="${esc(String(v))}" data-fl="${esc(l)}" role="button"`; // tryk på rækken viser klippene
 const daSus = (r) => r.e === 2 && !r.g && !r.t && !r.l; // appen fandt intet spring, og ingen har sat navn eller springtype på
 const daPanel = (cls, title, body, sub = '') => `<section class="gl ${cls}"><h3>${title}</h3>${sub ? `<p class="daSub">${sub}</p>` : ''}${body}</section>`;
 const daNone = (t) => `<p class="daNone">${t}</p>`;
@@ -4439,13 +4458,13 @@ function daDraw() {
   // springtyper
   const tm = new Map(); rows.forEach((r) => { if (r.t) { const l = tm.get(r.t) || []; l.push(r); tm.set(r.t, l); } });
   const ty = [...tm].map(([t, l]) => ({ t, n: l.length, ...daStood(l) })).sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, 'da')), tx1 = Math.max(1, ...ty.map((x) => x.n)), noT = rows.filter((r) => !r.t).length;
-  const pTypes = ty.length ? `<div class="daH">${ty.slice(0, 10).map((x) => `<div${daTip(`${x.t}: ${x.n} spring, ${x.v} vurderet${x.p != null ? `, ${x.p} % stået` : ''}`)}><span>${esc(x.t)}</span><i><u style="width:${(x.n / tx1) * 100}%"></u></i><b>${x.n}</b><small>${x.p != null ? `${x.p} % stået` : ''}</small></div>`).join('')}</div>` : daNone('Sæt springtype på klippene, så kommer fordelingen her.');
+  const pTypes = ty.length ? `<div class="daH">${ty.slice(0, 10).map((x) => `<div${daF1('t', x.t, x.t)}${daTip(`${x.t}: ${x.n} spring, ${x.v} vurderet${x.p != null ? `, ${x.p} % stået` : ''}`)}><span>${esc(x.t)}</span><i><u style="width:${(x.n / tx1) * 100}%"></u></i><b>${x.n}</b><small>${x.p != null ? `${x.p} % stået` : ''}</small></div>`).join('')}</div>` : daNone('Sæt springtype på klippene, så kommer fordelingen her.');
   // saltoer
   const sn = [1, 2, 3, 4].map((k) => rows.filter((r) => r.n === k).length), s0 = rows.length - sn.reduce((x, y) => x + y, 0), sm = Math.max(1, ...sn, s0);
-  const pSal = sn.some(Boolean) ? `<div class="daH">${[1, 2, 3, 4].filter((k) => sn[k - 1]).map((k) => `<div${daTip(`${nTxt(k)}: ${sn[k - 1]} spring, talt af appen`)}><span>${nTxt(k)}</span><i><u style="width:${(sn[k - 1] / sm) * 100}%"></u></i><b>${sn[k - 1]}</b></div>`).join('')}${s0 ? `<div class="dim"><span>Ikke talt</span><i><u style="width:${(s0 / sm) * 100}%"></u></i><b>${s0}</b></div>` : ''}</div>` : daNone('Appen tæller saltoer, når klippene er gennemgået.');
+  const pSal = sn.some(Boolean) ? `<div class="daH">${[1, 2, 3, 4].filter((k) => sn[k - 1]).map((k) => `<div${daF1('n', k, nTxt(k))}${daTip(`${nTxt(k)}: ${sn[k - 1]} spring, talt af appen`)}><span>${nTxt(k)}</span><i><u style="width:${(sn[k - 1] / sm) * 100}%"></u></i><b>${sn[k - 1]}</b></div>`).join('')}${s0 ? `<div class="dim"${daF1('n', 0, 'Ikke talt')} tabindex="0"><span>Ikke talt</span><i><u style="width:${(s0 / sm) * 100}%"></u></i><b>${s0}</b></div>` : ''}</div>` : daNone('Appen tæller saltoer, når klippene er gennemgået.');
   // landinger
   const lc = [1, 2, 3].map((k) => rows.filter((r) => r.l === k).length), lt = lc[0] + lc[1] + lc[2];
-  const pLand = lt ? `<div class="daStack">${lc.map((n, i) => (n ? `<i class="l${i + 1}" style="flex:${n}"${daTip(`${LAND[i + 1]}: ${n} af ${lt}`)}></i>` : '')).join('')}</div><div class="daLeg">${lc.map((n, i) => `<span><i class="l${i + 1}"></i>${LAND[i + 1]} <b>${n}</b> · ${daPct(n, lt)} %</span>`).join('')}</div>` : daNone('Ingen landinger er vurderet endnu.');
+  const pLand = lt ? `<div class="daStack">${lc.map((n, i) => (n ? `<i class="l${i + 1}" style="flex:${n}"${daTip(`${LAND[i + 1]}: ${n} af ${lt}`)}></i>` : '')).join('')}</div><div class="daLeg">${lc.map((n, i) => `<span${n ? daF1('l', i + 1, LAND[i + 1]) + ' tabindex="0"' : ''}><i class="l${i + 1}"></i>${LAND[i + 1]} <b>${n}</b> · ${daPct(n, lt)} %</span>`).join('')}</div>` : daNone('Ingen landinger er vurderet endnu.');
   // hvem springer hvad
   const cols = ty.slice(0, 8).map((x) => x.t), cell = (g, t) => rows.filter((r) => r.g === g && r.t === t), cm = Math.max(1, ...gs.flatMap((g) => cols.map((t) => cell(g, t).length)));
   const pMat = gs.length && cols.length ? `<div class="seg daSeg" role="group" aria-label="Vis i tabellen">${seg('m', 'n', 'Antal')}${seg('m', 'p', '% stået')}</div><div class="daScroll"><table class="daMat"><thead><tr><th>Gymnast</th>${cols.map((t) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${gs.map((g) => `<tr><th><button class="ghost" data-dg="${g}">${esc(ciName(g))}</button></th>${cols.map((t) => { const l = cell(g, t), s = daStood(l), v = daF.m === 'n' ? l.length : s.p; return `<td style="--q:${!l.length || v == null ? 0 : daF.m === 'n' ? 0.15 + 0.6 * (v / cm) : 0.15 + 0.6 * (v / 100)}"${l.length ? daTip(`${ciName(g)}, ${t}: ${l.length} spring, ${s.v} vurderet${s.p != null ? `, ${s.p} % stået` : ''}`) : ''}>${!l.length ? '' : v == null ? '–' : daF.m === 'n' ? v : v + ' %'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>${daF.m === 'p' ? `<p class="daSub">– betyder færre end ${daMin} vurderede spring.</p>` : ''}` : daNone('Kræver navn og springtype på klippene.');
@@ -4476,7 +4495,7 @@ function daDraw() {
       ${daPanel('w5', 'Mangler data', pMiss, 'Analysen bliver kun så god som registreringen')}
       ${daPanel('w7', 'Springtyper', pTypes, noT && ty.length ? `${noT} spring uden springtype er ikke med` : '')}
       ${daPanel('w5', 'Landinger', pLand)}
-      ${daPanel('w12', 'Saltoer', pSal, 'Talt af appen ud fra videoen. Kan tage fejl.')}
+      ${daPanel('w12', 'Saltoer', pSal, 'Talt af appen ud fra videoen. Kan tage fejl. Tryk på en række for at se klippene.')}
       ${daPanel('w12', 'Hvem springer hvad', pMat)}
       ${daPanel('w7', 'Spring pr. gymnast', pLoad, `${last ? esc(trainName(dayAt(last), true)) : 'Seneste træning'}. Stregen er hendes eget gennemsnit af op til 4 træninger før. Tallet viser mængde, ikke skadesrisiko.`)}
       ${daPanel('w5', 'Nyt i perioden', pNew, 'Første gang i de data, der er registreret')}
@@ -4494,8 +4513,12 @@ function daDraw() {
   $('daD').onchange = (e) => { daF.d = e.target.value; e.target.blur(); daDraw(); };
   w.querySelectorAll('[data-dg]').forEach((b) => (b.onclick = () => { daF.g = b.dataset.dg; $('data').scrollTop = 0; daDraw(); }));
   arShow();
-  if ($('daSusB')) $('daSusB').onclick = () => { clipsF.sus = true; clipsF.day = 'all'; clipsF.g = 'all'; $('clipsWrap').dataset.unk = '0'; selMode = true; selIds.clear(); show('clips'); };
-  if ($('daName')) $('daName').onclick = () => { clipsF.day = daF.per === 'last' && last ? last : 'all'; keepTrainer = true; show('clips'); renderAssign(0); };
+  w.querySelectorAll('[data-fk]').forEach((b) => {
+    b.onclick = () => { clipsF.f = { k: b.dataset.fk, v: b.dataset.fk === 't' ? b.dataset.fv : +b.dataset.fv, l: b.dataset.fl, d: daF.d, from: daF.per === 'last' ? 0 : Date.now() - lim * 864e5 }; clipsF.sus = false; selMode = false; clipsF.day = daF.per === 'last' && last ? last : 'all'; clipsF.g = daF.g; $('clipsWrap').dataset.unk = '0'; $('clips').scrollTop = 0; show('clips'); };
+    b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } };
+  });
+  if ($('daSusB')) $('daSusB').onclick = () => { clipsF.f = null; clipsF.sus = true; clipsF.day = 'all'; clipsF.g = 'all'; $('clipsWrap').dataset.unk = '0'; selMode = true; selIds.clear(); show('clips'); };
+  if ($('daName')) $('daName').onclick = () => { clipsF.f = null; clipsF.day = daF.per === 'last' && last ? last : 'all'; keepTrainer = true; show('clips'); renderAssign(0); };
   if ($('daReg')) $('daReg').onclick = () => { plList = todo.slice().sort((a, b) => a.at - b.at); clipPool = daClips; plCoach = true; plOpen(plList[0]); };
   $('daTyS').onclick = () => { S.types = [...new Set($('daTy').value.split('\n').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 60); save(); $('daTyS').focus(); $('daTyS').blur(); toast('Listen er gemt på denne enhed'); daDraw(); };
   $('daCsv').onclick = () => daCsv(rows);
