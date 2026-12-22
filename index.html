@@ -2,6 +2,8 @@
 <html lang="da">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; connect-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14181c">
@@ -256,6 +258,7 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 #stBadge::before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--rec);margin-right:10px;vertical-align:-1px}
 #stBadge.no{background:var(--acc);color:var(--acc-ink)}#stBadge.no::before{display:none}
 body:has(#startBox:not([hidden])) .bar{display:none}
+.keep{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:4px 0 14px;font-size:15px;line-height:1.35;cursor:pointer}.keep input{width:26px;height:26px;flex:none;margin:2px 0 0;accent-color:var(--acc)}
 body:has(#live:not([hidden]) #stBadge:not([hidden])) #toast{top:130px}
 .startbox details{border-top:1px solid var(--line);padding-top:var(--s2)}.startbox summary{cursor:pointer;min-height:var(--hit);display:flex;align-items:center;font-weight:600}.startbox details p{margin:0 0 var(--s2)}
 .bar .grp.more{display:none}.bar.open .grp.more{display:flex;flex-wrap:wrap;flex:1 1 100%;padding-top:var(--s2);border-top:1px solid var(--line)}
