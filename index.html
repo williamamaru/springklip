@@ -267,6 +267,38 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .clip .meta button.ghost{justify-self:start;padding:0 var(--s2);margin-left:calc(-1 * var(--s2))}
 .empty{padding:var(--s6) var(--s5);margin-top:var(--s4);border:1px dashed var(--line-2);border-radius:var(--r-box);color:var(--ink-2);text-align:center;font-size:var(--fs-m)}
 /* opsætning */
+.warn{color:var(--acc-hi);font-weight:700}
+#plErr{position:absolute;inset:0;margin:auto;height:max-content;max-width:30ch;text-align:center;z-index:3}
+#juBar select{flex:1 1 180px;max-width:320px}
+.asType{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}.asType select{flex:1 1 180px}
+/* ---------- Analyse: glaspaneler over en rolig, farvet baggrund ---------- */
+#data{--l1:#3fb47c;--l2:#5a8dee;--l3:#e5604f;background:radial-gradient(60vw 60vw at 8% -10%,rgb(242 154 31 / .30),transparent 60%),radial-gradient(55vw 55vw at 105% 18%,rgb(64 132 255 / .30),transparent 62%),radial-gradient(60vw 60vw at 45% 115%,rgb(36 178 160 / .24),transparent 60%),#0d1117}
+#dataWrap{max-width:1280px}
+.gl{position:relative;background:linear-gradient(145deg,rgb(255 255 255 / .11),rgb(255 255 255 / .04) 55%,rgb(255 255 255 / .06));border:1px solid rgb(255 255 255 / .15);border-radius:20px;box-shadow:inset 0 1px 0 rgb(255 255 255 / .22),0 12px 32px rgb(0 0 0 / .32);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);padding:var(--s4) var(--s5) var(--s5)}
+@media (prefers-reduced-transparency:reduce){.gl{background:var(--panel);-webkit-backdrop-filter:none;backdrop-filter:none}}
+.daHead{display:flex;align-items:baseline;gap:var(--s3);margin-bottom:var(--s3)}.daHead h2{margin:0}
+.daFil{display:flex;flex-wrap:wrap;gap:var(--s2);padding:var(--s3);margin-bottom:var(--s4)}.daFil select{width:auto;flex:1 1 170px;max-width:260px}
+#data button:not(.on):not(.acc),#data select,#data textarea{background-color:rgb(255 255 255 / .07);border-color:rgb(255 255 255 / .18)}
+#data option{background:#1b2026}
+.daKs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s4);margin-bottom:var(--s4)}
+.daK{display:grid;align-content:start;gap:2px;padding:var(--s4)}.daK b{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}.daK span,.daK small{font-size:var(--fs-xs);color:var(--ink-2)}.daK small{color:#aeb8c3}
+.daGrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--s4)}.w5{grid-column:span 5}.w7{grid-column:span 7}.w12{grid-column:span 12}
+.gl h3{margin:0 0 var(--s1);font-size:var(--fs-m)}.daSub{margin:0 0 var(--s3);font-size:var(--fs-xs);color:#b9c2cc}.daNone{margin:var(--s3) 0 0;font-size:var(--fs-s);color:var(--ink-2)}
+.daCols{display:flex;align-items:flex-end;gap:2px;margin-top:var(--s4)}.daCol{flex:1;max-width:64px;display:grid;justify-items:center;gap:4px;font-size:var(--fs-xs)}.daCol em{font-style:normal;font-weight:700}.daCol i{width:min(28px,80%);background:rgb(242 154 31 / .5);border-radius:4px 4px 0 0}.daCol i.now{background:var(--acc)}.daCol span{color:#b9c2cc}
+.daH{display:grid;gap:var(--s2)}.daH>div{display:grid;grid-template-columns:minmax(90px,34%) 1fr 34px 76px;align-items:center;gap:var(--s3);font-size:var(--fs-s);min-height:30px}.daH.mis>div{grid-template-columns:90px 1fr 56px}.daH.mis+.row{margin-top:var(--s4)}
+.daH i{position:relative;height:10px;border-radius:5px;background:rgb(255 255 255 / .08)}.daH u{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0}.daH s{position:absolute;top:-5px;width:2px;height:20px;margin-left:-1px;background:var(--ink)}.daH b{text-align:right;font-variant-numeric:tabular-nums}.daH small{color:#b9c2cc;font-size:var(--fs-xs)}
+.daStack{display:flex;gap:2px;height:26px;margin:var(--s3) 0}.daStack i{border-radius:4px}.l1{background:var(--l1)}.l2{background:var(--l2)}.l3{background:var(--l3)}
+.daLeg{display:grid;gap:var(--s2);font-size:var(--fs-s)}.daLeg span{display:block}.daLeg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:var(--s2)}
+.daSeg{margin:var(--s2) 0 var(--s3)}.daScroll{overflow-x:auto}.daMat{min-width:max-content;border-collapse:separate;border-spacing:2px}.daMat th{font-size:var(--fs-xs);font-weight:600;max-width:110px;white-space:normal;vertical-align:bottom;text-align:center;border:0;padding:4px 8px}.daMat tr>th:first-child{text-align:left}.daMat th button{min-width:110px;justify-content:flex-start}.daMat td{border:0;border-radius:6px;text-align:center;min-width:64px;height:44px;background:color-mix(in srgb,var(--acc) calc(var(--q)*100%),rgb(255 255 255 / .05));font-weight:700;font-variant-numeric:tabular-nums}
+#data .daMat td{width:auto;text-align:center;padding:0 var(--s2)}#data .daMat tr>th{width:auto}
+.daNew{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-s)}.daNew li{padding-bottom:var(--s2);border-bottom:1px solid rgb(255 255 255 / .1)}.daNew span{color:#b9c2cc}
+.daLine{width:100%;height:auto;display:block}.daLine line{stroke:rgb(255 255 255 / .12)}.daLine polyline{fill:none;stroke:var(--acc);stroke-width:2}.daLine circle{fill:var(--acc);stroke:#1c222b;stroke-width:2}.daLine .hit{fill:transparent;stroke:none}.daLine text{fill:#b9c2cc;font-size:14px}
+.daBig{font-size:34px;font-weight:700;margin:var(--s2) 0}
+#data summary{cursor:pointer;font-weight:700;min-height:var(--hit);display:flex;align-items:center}#data details .row{margin-top:var(--s3)}#data textarea{width:100%;font:inherit;color:inherit;border:1px solid;border-radius:var(--r-ctl);padding:var(--s3);margin-top:var(--s2)}#data details select{width:auto}
+#dTip{position:fixed;z-index:9;padding:var(--s2) var(--s3);border-radius:10px;font-size:var(--fs-xs);max-width:260px;pointer-events:none;background:#232a33}
+.daFoot{margin-top:var(--s4)!important}
+@media (max-width:820px){.w5,.w7{grid-column:span 12}}
+@media (max-width:520px){nav button{padding:0 7px}.daFil .seg{display:flex;width:100%}.daFil .seg button{flex:1;padding:0 4px}.daFil select{max-width:none}.gl{padding:var(--s4)}.daKs{grid-template-columns:1fr 1fr;gap:var(--s3)}.daH>div{grid-template-columns:96px 1fr 28px;row-gap:0}.daH small{grid-column:2/-1}.daCol span{font-size:12px}}
 .ov{margin-top:var(--s4)}
 .ovTs{display:flex;flex-wrap:wrap;gap:var(--s3) var(--s5)}
 .ovT{display:grid;gap:2px}.ovT b{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.ovT span{font-size:var(--fs-s);color:var(--muted)}
@@ -276,7 +308,7 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .ovN{display:flex;align-items:center;gap:var(--s2)}.ovN b{min-width:2ch;text-align:right}.ovN i{height:8px;background:var(--acc);border-radius:2px}
 .ov td .ghost{padding:0 var(--s2);text-align:left}
 #maOut{flex:1 1 220px}
-@media (max-height:500px){#player.maOn .ctl:not(#plBar):not(#maBar){display:none}#player.maOn #maBar{flex-wrap:nowrap}#player.maOn #maOut{flex:1 1 0;min-width:0}}
+@media (max-height:500px){#juBar{display:none}#player.maOn .ctl:not(#plBar):not(#maBar){display:none}#player.maOn #maBar{flex-wrap:nowrap}#player.maOn #maOut{flex:1 1 0;min-width:0}}
 .sec{display:grid;gap:var(--s3);padding:var(--s5);margin-bottom:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box)}
 .sec h3{margin:0;font-size:var(--fs-l)}
 .sec p{margin:0;font-size:var(--fs-s);max-width:72ch}
@@ -513,6 +545,7 @@ button.asN.team b{font-size:var(--fs-m)}
   <nav id="tabs">
     <button data-v="live" class="on">Live</button>
     <button data-v="clips">Klip</button>
+    <button data-v="data">Analyse</button>
     <button data-v="mine">Mine spring</button>
     <button data-v="setup">Opsætning</button>
   </nav>
@@ -597,6 +630,11 @@ button.asN.team b{font-size:var(--fs-m)}
     <div class="wrap" id="clipsWrap"></div>
   </section>
 
+  <!-- ANALYSE (træner) -->
+  <section class="view" id="data" hidden>
+    <div class="wrap" id="dataWrap"></div>
+  </section>
+
   <!-- MINE SPRING (gymnast) -->
   <section class="view" id="mine" hidden>
     <div class="wrap" id="mineWrap"></div>
@@ -613,13 +651,13 @@ button.asN.team b{font-size:var(--fs-m)}
 <div class="modal" id="player" hidden>
   <div class="top"><b id="plTitle">Spring</b><button id="plClose">Luk</button></div>
   <div class="plbox"><video id="plVideo" playsinline webkit-playsinline disablepictureinpicture disableremoteplayback muted></video><canvas id="plCanvas" hidden></canvas><canvas id="plDraw" hidden></canvas>
-    <div id="plTap" aria-hidden="true"></div>
+    <div id="plTap" aria-hidden="true"></div><p id="plErr" role="alert" hidden></p>
     <div id="plMark" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></div></div>
   <div class="ctl" id="plBar">
     <button id="plPlay" aria-label="Pause"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
     <input id="plSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Spol i klippet">
     <span id="plTime" class="muted">0,0 / 0,0 s</span>
-    <button id="maBtn" aria-pressed="false">Analyse</button>
+    <button id="maBtn" aria-pressed="false">Mål</button>
   </div>
   <div class="ctl">
     <div id="plNav" hidden><button id="plPrevClip" aria-label="Forrige klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span id="plPos" class="muted"></span><button id="plNextClip" aria-label="Næste klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -632,6 +670,10 @@ button.asN.team b{font-size:var(--fs-m)}
     <select id="plG" aria-label="Gymnast" hidden></select>
     <button id="plDel" class="bad" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Slet klip</button>
     <button id="plDrawBtn" aria-pressed="false" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>Tegn</button>
+  </div>
+  <div class="ctl" id="juBar" hidden>
+    <select id="juType" aria-label="Springtype"></select>
+    <div class="seg" id="juLand" role="group" aria-label="Landing"><button data-l="1">Stået</button><button data-l="2">Skridt</button><button data-l="3">Fald</button></div>
   </div>
   <div class="ctl" id="maBar" hidden>
     <div class="seg" role="group" aria-label="Billede for billede"><button id="maBack" aria-label="Et billede tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="maFwd" aria-label="Et billede frem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -688,6 +730,6 @@ button.asN.team b{font-size:var(--fs-m)}
 
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
-<script src="app.js?v=20261222012000"></script>
+<script src="app.js?v=20261222020000"></script>
 </body>
 </html>
