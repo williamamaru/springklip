@@ -1356,7 +1356,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222040000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222080000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -3915,7 +3915,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222040000';
+const APP_VERSION = '20261222080000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4255,7 +4255,7 @@ let flW = null, flN = 0; const flJobs = new Map();
 function flRun(k, G, T) {
   return new Promise((res, rej) => {
     if (!flW) {
-      const w = flW = new Worker('flight.js?v=20261222040000');
+      const w = flW = new Worker('flight.js?v=20261222080000');
       w.onmessage = (e) => { const j = flJobs.get(e.data.id); if (!j) return; flJobs.delete(e.data.id); clearTimeout(j.t); if (e.data.err) j.rej(new Error(e.data.err)); else j.res(e.data.r); };
       w.onerror = () => { w.terminate(); if (flW === w) flW = null; [...flJobs.values()].forEach((j) => { clearTimeout(j.t); j.rej(new Error('beregningen gik i stå')); }); flJobs.clear(); };
     }
