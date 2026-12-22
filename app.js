@@ -1350,7 +1350,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222031500'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222033000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -2895,7 +2895,7 @@ async function renderClips() {
   const chip = (k, name, n, u) => `<button data-day="${k}" aria-pressed="${sel === k}"><b>${esc(name)}</b><span>${n} klip${u ? ` · <em>${u} ${u === 1 ? 'ukendt' : 'ukendte'}</em>` : ''}</span></button>`;
   const card = (c) => `
       <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
-        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode ? 'Vælg' : 'Afspil'}">${selMode ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>
+        <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode && !clipsF.sus ? 'Vælg' : 'Afspil'}">${selMode && !clipsF.sus ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>${selMode && clipsF.sus ? `<button class="pick" data-pick="${esc(c.id)}" aria-label="Vælg klippet"><i class="chk" aria-hidden="true"></i></button>` : ''}
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
           <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${jumps[c.id]?.n ? `<span class="tag">Bud: ${nTxt(jumps[c.id].n)}</span>` : c.g !== TEAM && !c.g && jumps[c.id]?.e === 2 && !jumps[c.id].t ? '<span class="tag">Skal tjekkes</span>' : ''}
           <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
@@ -2913,8 +2913,8 @@ async function renderClips() {
     <div id="ovBox"></div>
     <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select>
       <span class="muted">${shown.length} ${clipsF.g !== 'all' || onlyUnk ? `af ${selT ? selT.n : list.length} ` : ''}klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}</span></div>
-    <p class="muted"><span class="arTxt" role="status"></span> ${clipsF.sus ? '<b style="color:var(--ink)">Appen fandt ikke et spring i disse klip. Se dem, før du sletter: der kan være rigtige spring imellem.</b> ' : ''}${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ' <b style="color:var(--ink)">Tryk på klippene for at vælge dem.</b>' : ''}</p>
-    ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid${selMode ? ' picking' : ''}">${g.l.map(card).join('')}</div>`).join('')
+    <p class="muted"><span class="arTxt" role="status"></span> ${clipsF.sus ? '<b style="color:var(--ink)">Appen fandt ikke et spring i disse klip. Se dem, før du sletter: der kan være rigtige spring imellem.</b> ' : ''}${cloudTrainer ? `${list.filter((c) => !c.remote).length} på denne enhed · ${list.filter((c) => c.cloud).length} i skyen` : 'På denne enhed · log ind i skyen under Opsætning for at se klip fra andre enheder'}. Klip med orange kant mangler et nummer.${selMode ? ` <b style="color:var(--ink)">${clipsF.sus ? 'Tryk på billedet for at se klippet, og på cirklen for at vælge det.' : 'Tryk på klippene for at vælge dem.'}</b>` : ''}</p>
+    ${shown.length ? groups.map((g) => `<h3 class="dayh">${esc(trainHead(g.at))}</h3><div class="grid${selMode && !clipsF.sus ? ' picking' : ''}">${g.l.map(card).join('')}</div>`).join('')
       : `<div class="empty">${onlyUnk ? `Ingen ukendte klip${selT ? ' fra ' + esc(trainName(selT.at)) : ''}.` : list.length ? 'Ingen klip passer til filteret.' : 'Ingen klip endnu. Start kameraet under Live, så kommer springene her af sig selv.'}</div>`}
     ${selMode ? `<div class="selBar" id="selBar"><b id="selN"></b><button id="selAll">Vælg alle ${shown.length}</button>
       <select id="selG" aria-label="Sæt navn på de valgte"><option value="">Sæt navn …</option>${gOpts(-99).replace(' selected', '')}</select>
@@ -2928,19 +2928,19 @@ async function renderClips() {
   $('unkBtn').onclick = () => { w.dataset.unk = onlyUnk ? '0' : '1'; renderClips(); };
   $('fG').onchange = (e) => { clipsF.g = e.target.value; renderClips(); };
   if ($('assignBtn')) $('assignBtn').onclick = () => { selMode = false; selIds.clear(); clipsF.day = sel; renderAssign(0); };
-  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.sus = !clipsF.sus; if (clipsF.sus) { clipsF.day = 'all'; clipsF.g = 'all'; w.dataset.unk = '0'; } renderClips(); };
+  if ($('susBtn')) $('susBtn').onclick = () => { clipsF.sus = !clipsF.sus; selMode = clipsF.sus; selIds.clear(); if (clipsF.sus) { clipsF.day = 'all'; clipsF.g = 'all'; w.dataset.unk = '0'; } renderClips(); };
   arRun(); arShow();
   $('ovBtn').onclick = () => { clipsF.ov = !clipsF.ov; renderClips(); };
   $('ovBox').onclick = (e) => { const b = e.target.closest('[data-ovg]'); if (b) { clipsF.g = b.dataset.ovg; renderClips().then(() => $('fG')?.scrollIntoView({ block: 'start' })); } };
   $('lockBtn').onclick = () => lockTrainer(true);
   $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
-  $('selBtn').onclick = () => { selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
+  $('selBtn').onclick = () => { if (clipsF.sus) { clipsF.sus = false; selMode = false; } selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
   w.querySelectorAll('[data-play]').forEach((b) => {
     if (cmpPick && cmpPick.some((x) => x.id === b.dataset.play)) b.closest('.clip').classList.add('sel');
     b.onclick = async () => {
       const id = b.dataset.play;
       if (delPend.has(id) || delDone.has(id)) return;
-      if (selMode) { if (selIds.has(id)) selIds.delete(id); else selIds.add(id); b.closest('.clip').classList.toggle('sel', selIds.has(id)); selUpd(); return; }
+      if (selMode && !clipsF.sus) { if (selIds.has(id)) selIds.delete(id); else selIds.add(id); b.closest('.clip').classList.toggle('sel', selIds.has(id)); selUpd(); return; }
       const c = await getAny(id);
       if (!c) return;
       if (cmpPick) return pickForCompare(c, b, renderClips);
@@ -2948,6 +2948,7 @@ async function renderClips() {
       openClip(c, { coach: true });
     };
   });
+  w.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { const id = b.dataset.pick; if (delPend.has(id) || delDone.has(id)) return; if (selIds.has(id)) selIds.delete(id); else selIds.add(id); b.closest('.clip').classList.toggle('sel', selIds.has(id)); selUpd(); }));
   w.querySelectorAll('[data-g]').forEach((s) => (s.onchange = async () => {
     const g = +s.value;
     if (await setClipG(s.dataset.g, g)) cardUpd(s.dataset.g, g);
@@ -2972,7 +2973,7 @@ async function renderClips() {
     w.querySelectorAll('.clip[data-id]').forEach((el) => el.classList.toggle('sel', selIds.has(el.dataset.id)));
     selUpd();
   };
-  $('selEnd').onclick = () => { selMode = false; selIds.clear(); renderClips(); };
+  $('selEnd').onclick = () => { clipsF.sus = false; selMode = false; selIds.clear(); renderClips(); };
   const unsel = () => { selIds.clear(); w.querySelectorAll('.clip.sel').forEach((el) => el.classList.remove('sel')); selUpd(); };
   $('selDel').onclick = () => { const l = selShown(); if (!l.length) return; softDel(l); unsel(); };
   $('selG').onchange = async (e) => {
@@ -3737,7 +3738,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222031500';
+const APP_VERSION = '20261222033000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
