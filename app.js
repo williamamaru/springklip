@@ -1350,7 +1350,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222020000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222024500'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -3731,7 +3731,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222020000';
+const APP_VERSION = '20261222024500';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4250,7 +4250,7 @@ async function tjShow(c, tok) {
 // Én lille række pr. spring (nr., tid, redskab, springtype, landing, luftid). Ingen video eller billeder.
 // Rækken bliver, når klippet slettes automatisk efter keepDays, så udviklingen kan følges. Sletter træneren selv klippet, slettes rækken også.
 // s: 1 = findes i skyen. x: 1 = slettet, men endnu ikke fjernet i skyen. u: sidst ændret (nyeste vinder).
-const JU_KEY = 'springklip.jumps', JU_KEEP = 365 * 864e5;
+const JU_KEY = 'springklip.jumps', JU_KEEP = 31 * 864e5;
 const TYPES0 = ['Salto strakt', 'Salto med ½ skrue', 'Salto med 1/1 skrue', 'Dobbeltsalto', 'Dobbeltsalto med ½ skrue', 'Overslag', 'Overslag salto', 'Rondat flikflak', 'Flikflak salto', 'Strakt med 1/1 skrue'];
 const LAND = [null, 'Stået', 'Skridt', 'Fald'];
 let jumps = {}, juCloud = null; // juCloud: true = delt i skyen, false = kun denne enhed, null = ikke prøvet
@@ -4354,8 +4354,8 @@ function daDraw() {
   if (daF.d !== 'all' && !ds.includes(daF.d)) daF.d = 'all';
   const base = all.filter((r) => (daF.g === 'all' || r.g === +daF.g) && (daF.d === 'all' || r.d === daF.d));
   const days = [...new Set(base.map(daDay))].sort((a, b) => a - b), last = days[days.length - 1], prev = days[days.length - 2];
-  const lim = { 30: 30, 90: 90, 365: 365 }[daF.per], rows = base.filter((r) => (daF.per === 'last' ? daDay(r) === last : r.at > Date.now() - lim * 864e5));
-  const perName = daF.per === 'last' ? (last ? trainName(dayAt(last)) : 'seneste træning') : `de seneste ${daF.per === '365' ? '12 måneder' : daF.per + ' dage'}`;
+  const lim = +daF.per || 0, rows = base.filter((r) => (daF.per === 'last' ? daDay(r) === last : r.at > Date.now() - lim * 864e5));
+  const perName = daF.per === 'last' ? (last ? trainName(dayAt(last)) : 'seneste træning') : `de seneste ${daF.per} dage`;
   const seg = (k, v, t) => `<button data-${k}="${v}" class="${daF[k] === v ? 'on' : ''}" aria-pressed="${daF[k] === v}">${t}</button>`;
   const gs = [...new Set(rows.filter((r) => r.g > 0).map((r) => r.g))].sort((a, b) => a - b), pr = daF.per === 'last' && prev ? base.filter((r) => daDay(r) === prev) : null;
   const st = daStood(rows), air = rows.filter((r) => r.a), un = rows.filter((r) => !r.g).length;
@@ -4392,7 +4392,7 @@ function daDraw() {
   const pMiss = rows.length ? `<div class="daH mis">${bar('Navn', named)}${bar('Springtype', nT)}${bar('Landing', lt)}${bar('Luftid', air.length)}</div><div class="row">${un && daClips.some((c) => !c.g) ? '<button class="acc" id="daName">Sæt navne</button>' : ''}${todo.length ? `<button id="daReg">Sæt spring og landing (${todo.length})</button>` : ''}</div>` : daNone('Ingen spring i perioden.');
   const tr = w.querySelector('.daScroll')?.scrollLeft || 0, open = !!w.querySelector('details')?.open;
   w.innerHTML = `<div class="daHead"><h2>Analyse</h2><span class="muted">${esc(perName[0].toUpperCase() + perName.slice(1))}</span></div>
-    <div class="gl daFil"><div class="seg" role="group" aria-label="Periode">${seg('per', 'last', 'Seneste')}${seg('per', '30', '30 dage')}${seg('per', '90', '90 dage')}${seg('per', '365', '12 mdr.')}</div>
+    <div class="gl daFil"><div class="seg" role="group" aria-label="Periode">${seg('per', 'last', 'Seneste')}${seg('per', '14', '14 dage')}${seg('per', '31', '31 dage')}</div>
       <select id="daG" aria-label="Gymnast"><option value="all">Alle gymnaster</option>${S.roster.filter((r) => r.name || all.some((x) => x.g === r.n)).map((r) => `<option value="${r.n}"${daF.g === String(r.n) ? ' selected' : ''}>${esc(gName(r.n))}</option>`).join('')}</select>
       <select id="daD" aria-label="Redskab"><option value="all">Alle redskaber</option>${ds.map((d) => `<option${daF.d === d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
     <div class="daKs">${kpi(rows.length, 'spring', pr ? dif(rows.length, pr.length) : '')}${daF.g === 'all' ? kpi(gs.length, 'gymnaster', pr ? dif(gs.length, ng(pr)) : '') : ''}${daF.g === 'all' ? kpi(gs.length ? da1(named / gs.length) : '–', 'spring pr. gymnast') : kpi(tm.size, 'springtyper')}${kpi(st.p != null ? st.p + ' %' : '–', `stået${st.v ? ` af ${st.v} vurderede` : ''}`, pr ? dif(st.p, daStood(pr).p, ' point') : '')}${kpi(air.length ? maTxt(median(air.map((r) => r.a))) : '–', `luftid, midterste${air.length ? ` af ${air.length}` : ''}`)}</div>
@@ -4411,7 +4411,7 @@ function daDraw() {
         <div class="row"><select id="daDelG" aria-label="Slet data for"><option value="">Slet springdata for …</option>${S.roster.filter((r) => all.some((x) => x.g === r.n && jumps[x.id])).map((r) => `<option value="${r.n}">${esc(gName(r.n))}</option>`).join('')}</select><button id="daDel" class="bad">Slet data</button></div>
       </details></section>
     </div>
-    <p class="muted daFoot">${juCloud ? 'Springdata er delt mellem holdets trænere.' : 'Springdata ligger kun på denne enhed lige nu.'} De gemmes i højst 12 måneder, også når videoen er slettet.</p><div id="dTip" class="gl" hidden></div>`;
+    <p class="muted daFoot">${juCloud ? 'Springdata er delt mellem holdets trænere.' : 'Springdata ligger kun på denne enhed lige nu.'} De gemmes i højst 1 måned, også når videoen er slettet.</p><div id="dTip" class="gl" hidden></div>`;
   if (w.querySelector('.daScroll')) w.querySelector('.daScroll').scrollLeft = tr;
   ['per', 'm'].forEach((k) => w.querySelectorAll(`[data-${k}]`).forEach((b) => (b.onclick = () => { daF[k] = b.dataset[k]; daDraw(); })));
   $('daG').onchange = (e) => { daF.g = e.target.value; e.target.blur(); daDraw(); };
