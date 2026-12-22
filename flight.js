@@ -1,4 +1,5 @@
 // Finder springet i billederne og tæller saltoer. Regner i baggrunden, så siden ikke fryser imens.
+const FL = { w: 480, h: 270, max: 210, near: 7, tries: 1500000 };
 const median = (l) => { if (!l.length) return 0; const a = [...l].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 function flPrep(G, T) { // baggrund og pletter, der bevæger sig
   const { w, h } = FL, N = w * h, n = G.length; if (n < 20) return null;

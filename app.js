@@ -4252,7 +4252,7 @@ function flRun(k, G, T) {
       w.onerror = () => { w.terminate(); if (flW === w) flW = null; [...flJobs.values()].forEach((j) => { clearTimeout(j.t); j.rej(new Error('beregningen gik i stå')); }); flJobs.clear(); };
     }
     const id = ++flN; flJobs.set(id, { res, rej, t: setTimeout(() => flW?.onerror(), 60_000) });
-    flW.postMessage({ id, k, G, T });
+    flW.postMessage({ id, k, G, T }, G.map((g) => g.buffer)); // billederne flyttes, ikke kopieres (ca. 60 MB)
   });
 }
 const flFind = (G, T) => flRun('find', G, T), flJudge = (G, T) => flRun('judge', G, T);
@@ -4286,7 +4286,7 @@ async function arRun() {
 function arShow() {
   const pin = !trainerOk && ar.busy && (view === 'clips' || view === 'data') && $(view + 'Wrap').querySelector('form.pin');
   if (pin && !pin.querySelector('.arTxt')) pin.insertAdjacentHTML('beforeend', '<p class="muted arTxt" role="status"></p>');
-  document.querySelectorAll('.arTxt').forEach((el) => { el.textContent = ar.busy && ar.left ? `Gennemgår klip ${ar.tot - ar.left + 1} af ${ar.tot} …` : ''; }); }
+  document.querySelectorAll('.arTxt').forEach((el) => { el.textContent = ar.busy && ar.left ? `Gennemgår klip ${ar.tot - ar.left + 1} af ${ar.tot} …` : !ar.busy && ar.skip.size ? `${ar.skip.size} klip kunne ikke gennemgås. Genindlæs siden for at prøve igen.` : ''; }); }
 const nTxt = (n) => `${n} ${n === 1 ? 'salto' : 'saltoer'}`;
 const bidTxt = (r) => nTxt(r.n) + (r.h === 1 ? ', strakt' : r.h === 2 ? ', samlet' : '');
 // Skruer kan ikke måles i videoen (prøvet 22/12: kroppens bredde gav intet signal). I stedet: den springtype, træneren oftest har valgt
