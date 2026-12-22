@@ -3135,7 +3135,7 @@ function asScores(c) {
 }
 function asSugShow(sug, c, src) {
   $('asSugS').textContent = src;
-  $('asSug').innerHTML = sug.length ? sug.slice(0, 3).map((g, i) => asNameBtn(g, c.g === g, i ? ' sugB' : ' sugB acc')).join('') : '<p class="muted asNone">Forslag kommer, når et par klip har fået navn.</p>';
+  $('asSug').innerHTML = sug.length ? sug.slice(0, 3).map((g) => asNameBtn(g, c.g === g, ' sugB')).join('') : '<p class="muted asNone">Forslag kommer, når et par klip har fået navn.</p>';
 }
 function asTodaySet(c) {
   const s = new Set();
@@ -3177,7 +3177,7 @@ function asSkeleton() {
       <div class="asSide">
         <div class="asAct"><button id="asSame"></button><button id="asDel" class="bad">${ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}Slet · ikke et spring</button></div>
         <div id="asRec" class="asRec" role="status" hidden></div>
-        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype: ikke valgt')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div><p id="asWarn" class="asWarn" role="status" hidden></p>
+        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype: ikke valgt')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div><div id="asChips" class="asChips" role="group" aria-label="Springtyper, der passer med antal saltoer"></div><p id="asWarn" class="asWarn" role="status" hidden></p>
         <h3 class="asH">Forslag <small class="muted" id="asSugS">ud fra rækkefølgen</small></h3><div id="asSug" class="asGrid sug"></div>
         <h3 class="asH" id="asRestH">Gymnaster <small class="muted">tryk på navnet til sidst</small></h3><div id="asRest" class="asGrid"></div>
       </div>
@@ -3191,7 +3191,8 @@ function asSkeleton() {
     $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false;
   });
   $('asDone').onclick = () => { renderClips(); };
-  $('asType').onchange = (e) => { asType = asT = e.target.value; asWarn(); };
+  $('asType').onchange = (e) => { asType = asT = e.target.value; asWarn(); asChips(); };
+  $('asChips').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; asType = asT = asT === b.dataset.t ? '' : b.dataset.t; $('asType').value = asT; asWarn(); asChips(); };
   $('asLand').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { asLandV = asLandV === +b.dataset.l ? 0 : +b.dataset.l; asLandUpd(); } };
   $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
   $('asPrev').onclick = () => { const j = asPrevAny(asQ.i); if (j >= 0) asShow(j); };
@@ -3265,7 +3266,7 @@ async function asShow(i) {
   // den faste springtype følger kun med, når den passer med appens tal, og aldrig til klip uden fundet spring
   const J = jumps[c.id] && !jumps[c.id].x ? jumps[c.id] : {};
   if (asShow.id !== c.id) { asShow.id = c.id; asT = J.t || (J.e === 2 || (J.n && typeN(asType) && typeN(asType) !== J.n) ? '' : asType); }
-  $('asType').innerHTML = typeOpts(asT, 'Springtype: ikke valgt', J.n); asWarn(); asReceipt();
+  $('asType').innerHTML = typeOpts(asT, 'Springtype: ikke valgt', J.n); asWarn(); asChips(); asReceipt();
   $('asProgI').style.width = `${vis.length ? Math.round(((vis.length - left) / vis.length) * 100) : 100}%`;
   $('asPrev').disabled = asPrevAny(i) < 0;
   $('asSkip').disabled = asNextUnk(i) < 0 && !!c.g;
@@ -3296,6 +3297,13 @@ async function asShow(i) {
   if (nc && nc.remote) getAny(nc.id).then((f) => { if (f && f.url && !f.blob && asTok === tok) remoteBlobUrl(f); }).catch(() => {});
 }
 const asWait = () => asQ && performance.now() - (asQ.t0 || 0) < 400;
+// springtyper, der passer med det talte antal saltoer: de tre mest brugte kan vælges med ét tryk
+function asChips() {
+  const c = asQ?.q[asQ.i], n = c && jumps[c.id]?.n, el = $('asChips'); if (!el) return;
+  const cnt = {}; Object.values(jumps).forEach((x) => { if (!x.x && x.t) cnt[x.t] = (cnt[x.t] || 0) + (c && x.g > 0 && x.g === c.g ? 3 : 1); });
+  const l = n ? juTypes().filter((x) => typeN(x) === n).sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0)).slice(0, 3) : [];
+  el.innerHTML = l.map((x) => `<button data-t="${esc(x)}" class="${x === asT ? 'on' : ''}" aria-pressed="${x === asT}">${esc(x)}</button>`).join('');
+}
 function asWarn() {
   const c = asQ?.q[asQ.i], n = c && jumps[c.id]?.n, bad = !!(asT && n && typeN(asT) && typeN(asT) !== n);
   $('asWarn').hidden = !bad; if (bad) $('asWarn').textContent = `Appen talte ${nTxt(n)} i dette klip. Er det den rigtige springtype?`;
