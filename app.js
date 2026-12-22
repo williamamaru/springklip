@@ -1884,8 +1884,11 @@ function plNavUpd() {
   $('plNav').hidden = l.length < 2 || i < 0;
   $('plPos').textContent = i >= 0 ? `${i + 1} / ${l.length}` : '';
 }
+let lockN = 0; // stiger ved lås og log ud: video, der stadig hentes, må så ikke åbne bagefter
 async function plOpen(t) {
+  const k = lockN;
   const full = t.url || t.blob || t.frames ? t : await getAny(t.id);
+  if (k !== lockN) return;
   if (!full) { toast('Klippet kan ikke åbnes'); return; }
   openClip(full, { coach: plCoach, keep: true });
 }
@@ -1911,8 +1914,9 @@ $('plG').onchange = async (e) => {
   $('plPrev').hidden = !(c.g > 0 && (c.blob || c.url) && prevClip(c));
 };
 async function openClip(id, o = {}) {
+  const k = lockN;
   const c = typeof id === 'object' ? id : await getClip(id);
-  if (!c) return;
+  if (!c || k !== lockN) return;
   drawReset(!!o.coach && trainerOk && !document.body.classList.contains('gymnast'));
   plCoach = !!o.coach;
   plClip = c; plRate = o.keep ? plRate : 1; $('plSlow').textContent = plRate === 1 ? 'Slowmotion' : 'Normal fart';
@@ -1994,7 +1998,8 @@ function prevClip(c) {
 $('plPrev').onclick = async () => {
   const c = plClip, p = c && c.g > 0 ? prevClip(c) : null;
   if (!p) { toast('Ingen tidligere spring fra samme gymnast'); return; }
-  const full = p.url || p.blob ? p : await getAny(p.id);
+  const k = lockN, full = p.url || p.blob ? p : await getAny(p.id);
+  if (k !== lockN) return;
   if (!full || !(full.url || full.blob)) { toast('Det forrige klip kan ikke sammenlignes'); return; }
   $('player').hidden = true; plV.pause(); clearTimeout(plTimer); drawReset(false); maEnd();
   openCompare(full, c);
@@ -2445,13 +2450,14 @@ function pickForCompare(c, btn, rerender) {
 async function cmpSrc(c) { if (c.url) return remoteBlobUrl(c); const u = URL.createObjectURL(c.blob); cmp.urls.push(u); return u; }
 function cmpLabel(c) { return `${plName(c)} · ${fmtTime(c.at)}`; }
 async function openCompare(a, b) {
+  const k = lockN;
   $('toast').hidden = true; cmp.a = a; cmp.b = b; cmp.off = 0; cmp.rate = 1;
   $('cmpAt').textContent = cmpLabel(a); $('cmpBt').textContent = cmpLabel(b);
   $('cmpSlow').textContent = 'Slowmotion';
   $('cmpBox').classList.toggle('stack', innerHeight > innerWidth);
   if (a.url || b.url) toast('Henter klip …');
   const [sa, sb2] = await Promise.all([cmpSrc(a), cmpSrc(b)]);
-  if (cmp.a !== a || cmp.b !== b) return;
+  if (k !== lockN || cmp.a !== a || cmp.b !== b) return;
   cA.src = sa; cB.src = sb2;
   $('cmp').hidden = false;
   await Promise.all([cA, cB].map((v) => (v.readyState >= 1 ? 0 : new Promise((r) => { v.onloadedmetadata = r; v.onerror = () => { toast('Det ene klip kunne ikke hentes'); r(); }; }))));
@@ -2679,7 +2685,7 @@ function pinCloud(wrap, title, onOk, mode) {
 // Lås trænerpanelet. hard (knappen "Lås"): også knapperne på Live kræver koden igen med det samme.
 function lockTrainer(hard) {
   const was = trainerOk;
-  trainerOk = false; trainerPin = null; tjClear(); asTok++;
+  trainerOk = false; trainerPin = null; tjClear(); asTok++; lockN++;
   cmpPick = null; selMode = false; selIds.clear(); // et halvt valg må ikke følge med ind i Mine spring
   if (hard) trainerT = 0;
   $('clipsWrap').innerHTML = ''; $('setupWrap').innerHTML = ''; $('dataWrap').innerHTML = ''; // intet fra panelet ligger tilbage i siden
@@ -2725,7 +2731,7 @@ async function allClips() {
   const byId = new Map(local.map((c) => [c.id, c]));
   const out = local.slice();
   for (const r of data || []) {
-    if (nq[r.id] && isFinite(nq[r.id].g)) r.g = nq[r.id].g;
+    if (nq[r.id] && isFinite(nq[r.id].g) && r.g === (nq[r.id].g0 || 0)) r.g = nq[r.id].g;
     const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: thumbMem.get(r.id) || '', d: r.d, tag: r.tag ?? null, cloud: true, remote: true };
     remoteCache.set(r.id, m);
     const l = byId.get(r.id);
@@ -3052,31 +3058,33 @@ let mineData = null; // { n, name, clips:[{id,at,dur,thumb,url}] } fra skyen
 // Hurtig tildeling: ét ukendt klip ad gangen. Klippet looper, et tryk på et navn (eller Slet) går straks videre.
 let asUrl = null, assigning = false;
 let asQ = null; // { all, trains, sel, q: klip i rækkefølge (ældste først), i, hist: [{t:'g', c, g0, to} | {t:'del', c, o}] }
+let asTouch = null; // klippet, hvor træneren selv har valgt springtype eller landing
+const asTouched = () => { asTouch = asQ?.q[asQ.i]?.id ?? null; };
 let asT = '', asLast = null; // asT: typen for det viste klip, asLast: det klip, der sidst fik navn (kvittering)
 let asType = '', asLandV = 0; // springtypen bliver stående (holdet springer ofte det samme), landingen gælder ét klip
 const asLandUpd = () => $('asLand')?.querySelectorAll('[data-l]').forEach((b) => { const o = +b.dataset.l === asLandV; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); });
 let asRate = 1, asTok = 0, asChain = Promise.resolve();
 // Navne rettet uden net ligger i kø og vinder over skyens gamle navn, til de er sendt.
-function nameWait(id, g) { const q = lsGet(NQ); q[id] = { g, t: Date.now() }; lsPut(NQ, q); toast('Navnet er gemt her og sendes, når der er net'); }
+function nameWait(id, g, g0) { const q = lsGet(NQ); q[id] = { g, g0: q[id] ? q[id].g0 : g0, t: Date.now() }; lsPut(NQ, q); toast('Navnet er gemt her og sendes, når der er net'); }
 function nameDone(id) { const q = lsGet(NQ); if (id in q) { delete q[id]; lsPut(NQ, q); } }
 async function nameFlush() {
   if (!cloudTrainer) return;
   for (const [id, e] of Object.entries(lsGet(NQ))) {
     if (!e || !isFinite(e.g) || !(Date.now() - e.t < 31 * 864e5)) { nameDone(id); continue; }
-    const { error } = await sb.from('clips').update({ g: e.g }).eq('id', id);
+    const { error } = await sb.from('clips').update({ g: e.g }).eq('id', id).eq('g', e.g0 || 0); // har en anden rettet navnet imens, vinder skyen
     if (error) return;
     if (lsGet(NQ)[id]?.t === e.t) nameDone(id);
   }
 }
 async function setClipG(id, g) {
-  let c = null;
-  try { c = await getClip(id); if (c) { c.g = g; await putClip(c); } }
+  let c = null, g0 = remoteCache.get(id)?.g;
+  try { c = await getClip(id); if (c) { g0 = g0 ?? c.g ?? 0; c.g = g; await putClip(c); } }
   catch (e) { console.warn('kunne ikke gemme', e); toast(saveErrMsg(e)); return false; }
   if (cloudTrainer && (c?.cloud || remoteCache.has(id))) {
     const { error } = await sb.from('clips').update({ g }).eq('id', id);
-    if (error) nameWait(id, g); else nameDone(id);
+    if (error) nameWait(id, g, g0); else nameDone(id);
     if (remoteCache.has(id)) remoteCache.get(id).g = g;
-  } else if (c?.cloud || remoteCache.has(id)) nameWait(id, g);
+  } else if (c?.cloud || remoteCache.has(id)) nameWait(id, g, g0);
   const m = c || remoteCache.get(id); if (m) juName(m, g);
   return true;
 }
@@ -3191,12 +3199,12 @@ function asSkeleton() {
     $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false;
   });
   $('asDone').onclick = () => { renderClips(); };
-  $('asType').onchange = (e) => { asType = asT = e.target.value; asWarn(); asChips(); };
-  $('asChips').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; asType = asT = asT === b.dataset.t ? '' : b.dataset.t; $('asType').value = asT; asWarn(); asChips(); };
-  $('asLand').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { asLandV = asLandV === +b.dataset.l ? 0 : +b.dataset.l; asLandUpd(); } };
+  $('asType').onchange = (e) => { asTouched(); asType = asT = e.target.value; asWarn(); asChips(); };
+  $('asChips').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; asTouched(); asType = asT = asT === b.dataset.t ? '' : b.dataset.t; $('asType').value = asT; asWarn(); asChips(); };
+  $('asLand').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { asTouched(); asLandV = asLandV === +b.dataset.l ? 0 : +b.dataset.l; asLandUpd(); } };
   $('asDayS').onchange = (e) => { clipsF.day = e.target.value === 'all' ? 'all' : +e.target.value; renderAssign(0); };
   $('asPrev').onclick = () => { const j = asPrevAny(asQ.i); if (j >= 0) asShow(j); };
-  $('asSkip').onclick = () => { const c = asQ.q[asQ.i]; if (c && !asGone(c)) asKeep(c, c.g || 0); asShow(asNextUnk(asQ.i)); };
+  $('asSkip').onclick = () => { const c = asQ.q[asQ.i]; if (c && !asGone(c)) { if (asTouch === c.id) asKeep(c, c.g || 0); } asShow(asNextUnk(asQ.i)); };
   $('asUndo').onclick = asUndo;
   $('asDel').onclick = asDelete;
   $('asSame').onclick = () => { const g = +$('asSame').dataset.g; if (g) asPick(g); };
@@ -3389,7 +3397,7 @@ async function mineRefresh(quiet) {
     if (view === 'mine' && $('player').hidden && $('cmp').hidden && !cmpPick) renderMine();
   } finally { mineBusy = false; const x = $('mineRef'); if (x) { x.disabled = false; x.textContent = 'Opdater'; } }
 }
-const mineOld = () => mineG && !migGet() && Date.now() - mineT > MINE_IDLE; // også når telefonen har sovet imens
+const mineOld = () => mineG && !(migOk() && migGet() === mineCode) && Date.now() - mineT > MINE_IDLE; // også når telefonen har sovet imens
 function mineCheck() {
   if (mineOld()) { mineLogout(); return; }
   if (mineG && mineData && !mineData.local && Date.now() - mineAt > 50 * 60 * 1000) mineRefresh(true); // links gælder i 1 time
@@ -3459,6 +3467,7 @@ async function renderMine() {
 }
 // Log ud (knap eller 3 min uden tryk): alt, der viser hendes klip, lukkes, og videoerne fjernes fra enhedens cache
 function mineLogout() {
+  lockN++;
   clearTimeout(idleT);
   const ids = mineData && !mineData.local ? mineData.clips.map((c) => c.id) : [];
   if (!$('cmp').hidden) $('cmpClose').click();
@@ -3474,7 +3483,7 @@ document.addEventListener('pointerdown', (e) => {
   if (mineOld()) { e.preventDefault(); e.stopImmediatePropagation(); mineLogout(); } else mineIdle();
 }, true);
 // blev fanen lukket uden Log ud, ligger hendes videoer stadig i cachen: ryd dem, medmindre telefonen er hendes egen
-setTimeout(() => { if (document.body.classList.contains('gymnast') && !migGet() && !mineG) kcClear(); }, 0);
+setTimeout(() => { if (document.body.classList.contains('gymnast') && !(migOk() && migGet()) && !mineG) kcClear(); if (S.trainerHash) migDel(); }, 0);
 
 let advOpen = false;
 const dk1 = (x) => (+x).toLocaleString('da-DK', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -3663,6 +3672,7 @@ async function cloudCheck() {
       }
     }
   } catch (e) { nm = netMsg(e) || NET_DOWN; }
+  if (cloudUser || S.trainerHash) migDel(); // en trænerenhed husker aldrig en gymnast
   const changed = cloudNet !== nm;
   cloudNet = nm;
   if (changed && !(view === 'setup' && trainerOk)) renderCloud(); // fx login-boksen på kodeskærmen
@@ -3826,7 +3836,8 @@ function renderCloud(el) {
       if (!confirm2(e.target, 'Tryk igen: log ud og ryd', 'bad') || !(await out())) return;
       for (const c of await listClips()) await delClip(c.id);
       await kcClear(); jumps = {}; S.roster = []; S.rosterLinked = false; S.checkin = null; save();
-      [JU_KEY, DQ, NQ, 'springklip.maal'].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+      try { indexedDB.deleteDatabase('springklip-hold'); } catch {}
+      [JU_KEY, DQ, NQ, MIG, 'springklip.maal'].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
       location.reload();
     };
   };
@@ -4520,7 +4531,7 @@ async function juSync1() {
     juCloud = true;
     for (const [id, r] of rem) {
       const l = jumps[id], u = Date.parse(r.updated_at) || 0, c = juClean({ g: r.g, at: Date.parse(r.at), d: r.d, t: r.type, l: r.landing, a: r.air, e: r.seen, n: r.saltos, h: r.shape, u, s: 1 });
-      if (!l || l.s || (l.x && l.u < u)) { jumps[id] = c; continue; }
+      if (!l || l.s) { jumps[id] = c; continue; }
       if (l.x) continue;
       const own = l.p.filter((k) => l[k] !== c[k]);
       jumps[id] = own.length ? juClean({ ...c, ...Object.fromEntries(own.map((k) => [k, l[k]])), u: Math.max(l.u, u + 1), s: 0, p: own }) : c;
