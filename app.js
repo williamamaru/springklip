@@ -4046,8 +4046,10 @@ $('maClr').onclick = () => { ma.tok++; ma.busy = false; ma.sg = null; ma.note = 
 // Find springet: en krop i luften følger en kastebane (jævn fart vandret, tyngdekraft lodret). Det gør en, der går forbi, ikke.
 // Prøvet på 24 klip fra 21/12: 10 af 16 rigtige spring fundet, 0 af 8 falske. Kun et forslag: man retter og godkender selv.
 const FL = { w: 480, h: 270, max: 210, near: 7, tries: 1500000 };
-async function flRead(url, stop, mid = 0) { // højst 7 s omkring det viste sted ved 30 billeder/sek. i lav opløsning
+async function flRead1(url, stop, mid) { // højst 7 s omkring det viste sted ved 30 billeder/sek. i lav opløsning
+  let rv = 'requestVideoFrameCallback' in HTMLVideoElement.prototype, miss = 0;
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:.01;pointer-events:none'; v.setAttribute('aria-hidden', 'true'); document.body.append(v); // uden for siden kan billedet gå i stå
   const ev = (n) => new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('video')), 5000); v.addEventListener(n, () => { clearTimeout(to); res(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(to); rej(new Error('video')); }, { once: true }); });
   try {
     const rdy = ev('loadeddata'); v.src = url; v.load(); await rdy;
@@ -4056,15 +4058,25 @@ async function flRead(url, stop, mid = 0) { // højst 7 s omkring det viste sted
     const t0 = v.duration > 7.2 ? Math.max(0, Math.min(v.duration - 7, mid - 3.5)) : 0;
     for (let t = t0 + 0.01; t < v.duration - 0.03 && G.length < FL.max; t += 1 / 30) {
       if (stop()) return null;
-      const s = ev('seeked'); v.currentTime = t; await s; x.drawImage(v, 0, 0, w, h);
+      // 'seeked' kan komme, før det nye billede er klar (set under belastning: samme billede hele vejen). Vent på selve billedet.
+      const s = ev('seeked'), fr = rv ? new Promise((res) => v.requestVideoFrameCallback(() => res(true))) : null; v.currentTime = t; await s;
+      if (fr) { if (await Promise.race([fr, sleep(250).then(() => false)])) miss = 0; else if (++miss >= 4) rv = false; }
+      x.drawImage(v, 0, 0, w, h);
       const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h * 3);
       for (let i = 0, j = 0; i < d.length; i += 4) { g[j++] = d[i]; g[j++] = d[i + 1]; g[j++] = d[i + 2]; }
       G.push(g); T.push(t);
     }
+    // stod billedet stille, er klippet ikke læst: så må det ikke dømmes som "intet spring"
+    let moved = 0; for (let i = 1; i < G.length; i++) { let d = 0; for (let k = 0; k < G[i].length; k += 31) if (Math.abs(G[i][k] - G[i - 1][k]) > 12) d++; if (d) moved++; }
+    if (moved < G.length * 0.2) throw new Error('billedet stod stille');
     return { G, T };
-  } finally { v.removeAttribute('src'); v.load(); }
+  } finally { v.removeAttribute('src'); v.load(); v.remove(); }
 }
-function flFind(G, T) {
+// prøver igen med en ny video, hvis billedet stod stille
+async function flRead(url, stop, mid = 0) {
+  for (let i = 0; ; i++) { try { return await flRead1(url, stop, mid); } catch (e) { if (i >= 3 || stop() || e.message !== 'billedet stod stille') throw e; await sleep(200 * (i + 1)); } }
+}
+function flPrep(G, T) { // baggrund og pletter, der bevæger sig
   const { w, h } = FL, N = w * h, n = G.length; if (n < 20) return null;
   const m = Math.min(25, n), S0 = Array.from({ length: m }, (_, i) => G[Math.floor((i * n) / m)]), bg = new Uint8Array(N * 3), a = new Uint8Array(m);
   for (let k = 0; k < N * 3; k++) { for (let i = 0; i < m; i++) { const q = S0[i][k]; let j = i; while (j > 0 && a[j - 1] > q) { a[j] = a[j - 1]; j--; } a[j] = q; } bg[k] = a[m >> 1]; }
@@ -4076,9 +4088,16 @@ function flFind(G, T) {
       if (!mk[k]) continue;
       let c = 0, sx = 0, sy = 0; mk[k] = 0; st.push(k);
       while (st.length) { const q = st.pop(), x = q % w, y = (q / w) | 0; c++; sx += x; sy += y; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const u = x + dx, z = y + dy, o = z * w + u; if (u >= 0 && z >= 0 && u < w && z < h && mk[o]) { mk[o] = 0; st.push(o); } } }
-      if (c >= 40 && c < 4000) { const b = { i, t: T[i], x: sx / c, y: sy / c }; B.push(b); by[i].push(b); }
+      if (c >= 40 && c < 24000) { const b = { i, t: T[i], x: sx / c, y: sy / c, c }; B.push(b); by[i].push(b); }
     }
   }
+  return { G, T, bg, by, B, n };
+}
+// Tyngdekraften er den samme overalt, så dens størrelse i billedet (A) fortæller, hvor stor gymnasten er: k = 1 som den 21/12 (A ca. 250).
+// Først søges med grænserne fra den aften. Findes intet, søges der med andre afstande (wide), og så skal pletternes størrelse passe til A.
+function flSearch(P, wide) {
+  if (!P) return null;
+  const { T, bg, n } = P, { w } = FL, ok = wide ? () => true : (b) => b.c < 4000, by = P.by.map((l) => l.filter(ok)), B = P.B.filter(ok);
   if (B.length < 10) return null;
   // mulberry32: den gamle generator gentog sig selv hurtigt, så kun få baner blev prøvet
   let sd = 12345, best = null; const rnd = (z) => { sd = (sd + 0x6D2B79F5) | 0; let q = Math.imul(sd ^ (sd >>> 15), 1 | sd); q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q; return Math.floor((((q ^ (q >>> 14)) >>> 0) / 4294967296) * z); };
@@ -4086,30 +4105,33 @@ function flFind(G, T) {
     const p = B[rnd(B.length)], i2 = p.i + 5 + rnd(10), i3 = i2 + 5 + rnd(10);
     if (i3 >= n || !by[i2].length || !by[i3].length) continue;
     const q = by[i2][rnd(by[i2].length)], e = by[i3][rnd(by[i3].length)], v1 = (q.y - p.y) / (q.t - p.t), v2 = (e.y - q.y) / (e.t - q.t), A = (2 * (v2 - v1)) / (e.t - p.t);
-    if (A < 180 || A > 450) continue;
-    const vx = (e.x - p.x) / (e.t - p.t); if (Math.abs(vx) < 12 || Math.abs(vx) > 320 || Math.abs(p.x + vx * (q.t - p.t) - q.x) > FL.near) continue;
+    if (wide ? A < 90 || A > 1200 || (A >= 180 && A <= 450) : A < 180 || A > 450) continue;
+    const k = wide ? A / 250 : 1, near = wide ? Math.max(5, FL.near * k * 0.7) : FL.near, fit = wide ? (b) => b.c > 85 * k * k && b.c < 1400 * k * k : () => true;
+    if (!fit(p) || !fit(q) || !fit(e)) continue;
+    const vx = (e.x - p.x) / (e.t - p.t); if (Math.abs(vx) < 12 * k || Math.abs(vx) > 320 * k || Math.abs(p.x + vx * (q.t - p.t) - q.x) > near) continue;
     const vy = v1 - (A / 2) * (q.t - p.t), fy = (t) => p.y + vy * (t - p.t) + (A / 2) * (t - p.t) ** 2;
-    const hit = (i) => { const x = p.x + vx * (T[i] - p.t), y = fy(T[i]); return by[i].some((b) => Math.hypot(b.x - x, b.y - y) < FL.near); };
+    const hit = (i) => { const x = p.x + vx * (T[i] - p.t), y = fy(T[i]); return by[i].some((b) => Math.hypot(b.x - x, b.y - y) < near && fit(b)); };
     let lo = q.i, hi = q.i, ct = 0;
     for (let i = q.i, ms = 0; i >= 0 && ms < 3; i--) if (hit(i)) { lo = i; ct++; ms = 0; } else ms++;
     for (let i = q.i + 1, ms = 0; i < n && ms < 3; i++) if (hit(i)) { hi = i; ct++; ms = 0; } else ms++;
-    const top = p.t - vy / A; if (top < T[lo] - 0.1 || top > T[hi] || ct < 15 || Math.max(fy(T[lo]), fy(T[hi])) - fy(top) < 40) continue;
-    if (!best || ct > best.ct) best = { px: p.x, py: p.y, pt: p.t, vx, vy, A, lo, hi, bg, ct, a: T[lo], b: Math.max(T[hi], 2 * top - T[lo]), x: p.x + vx * (T[hi] - p.t) };
+    const top = p.t - vy / A; if (top < T[lo] - 0.1 || top > T[hi] || ct < 15 || Math.max(fy(T[lo]), fy(T[hi])) - fy(top) < 40 * k) continue;
+    if (!best || ct > best.ct) best = { k, px: p.x, py: p.y, pt: p.t, vx, vy, A, lo, hi, bg, ct, a: T[lo], b: Math.max(T[hi], 2 * top - T[lo]), x: p.x + vx * (T[hi] - p.t) };
   }
   // rettelserne er fundet på fem spring fra 21/12: banen passer lidt for tidligt ved afsættet og lidt for længe ved landingen
   return best && { a: best.a + 0.08, b: best.x < 27 || best.x > w - 27 ? null : best.b - 0.03, raw: best };
 }
+function flFind(G, T) { const P = flPrep(G, T); return flSearch(P, false) || flSearch(P, true); }
 // Tæl saltoer: kroppens længdeakse i hvert billede (kun en vinkel, ingen genkendelse af personen), og find den omdrejningsfart, der passer bedst.
 // Prøvet 22/12 på fem trampetspring med facit: 2, 3, 2, 2, 2 (alle rigtige). Et sjette blev fundet, men ikke talt. Folk, der går, drejer ikke rundt.
 function flSpin(G, T, b) {
-  const { w, h } = FL, R = 32, out = [];
+  const { w, h } = FL, k2 = Math.max(0.4, b.k || 1), R = 32 * k2, out = [];
   for (let i = b.lo; i <= b.hi; i++) {
     const dt = T[i] - b.pt, cx = b.px + b.vx * dt, cy = b.py + b.vy * dt + (b.A / 2) * dt * dt, g = G[i], px = []; let sx = 0, sy = 0;
     for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(h, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(w, cx + R); x++) {
       if ((x - cx) ** 2 + (y - cy) ** 2 > R * R) continue;
       const j = (y * w + x) * 3; if (Math.abs(g[j] - b.bg[j]) + Math.abs(g[j + 1] - b.bg[j + 1]) + Math.abs(g[j + 2] - b.bg[j + 2]) > 60) { px.push(x, y); sx += x; sy += y; }
     }
-    const c = px.length / 2; if (c < 40) continue;
+    const c = px.length / 2; if (c < 40 * Math.max(0.6, k2 * k2)) continue;
     sx /= c; sy /= c; let xx = 0, yy = 0, xy = 0;
     for (let k = 0; k < px.length; k += 2) { const dx = px[k] - sx, dy = px[k + 1] - sy; xx += dx * dx; yy += dy * dy; xy += dx * dy; }
     out.push({ t: T[i], th: 0.5 * Math.atan2(2 * xy, xx - yy), e: Math.hypot(xx - yy, 2 * xy) / (xx + yy || 1) });
@@ -4125,8 +4147,9 @@ function flSpin(G, T, b) {
 }
 // e: 1 = spring fundet, 2 = tjek klippet (intet spring fundet, eller banen drejer ikke). n: saltoer, 0 = ved det ikke
 function flJudge(G, T) {
-  const f = flFind(G, T); if (!f) return { e: 2, n: 0 };
-  const s = flSpin(G, T, f.raw); if (!s || s.v < 0.68 || s.q < 0.58) return { e: 2, n: 0 };
+  const P = flPrep(G, T); let f, s;
+  for (const wide of [false, true]) { f = flSearch(P, wide); s = f && flSpin(G, T, f.raw); if (s && s.v >= 0.68 && s.q >= 0.58) break; s = null; }
+  if (!s) return { e: 2, n: 0 };
   const n = Math.round(s.v * (f.raw.b - f.raw.a) + 0.2);
   const ok = f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 4;
   return { e: 1, n: ok ? n : 0, h: ok ? (s.form >= 3.6 ? 1 : s.form <= 2.15 ? 2 : 3) : 0 };
