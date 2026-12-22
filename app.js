@@ -1350,7 +1350,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222030000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261222031500'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -2897,7 +2897,7 @@ async function renderClips() {
       <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
         <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode ? 'Vælg' : 'Afspil'}">${selMode ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
-          <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>
+          <b>${esc(clockOf(c.at))}${c.d ? ` · ${esc(c.d)}` : ''}</b>${jumps[c.id]?.n ? `<span class="tag">Bud: ${nTxt(jumps[c.id].n)}</span>` : c.g !== TEAM && !c.g && jumps[c.id]?.e === 2 && !jumps[c.id].t ? '<span class="tag">Skal tjekkes</span>' : ''}
           <select data-g="${esc(c.id)}" aria-label="Gymnast">${gOpts(c.g)}</select>
           <button class="bad ghost" data-del="${esc(c.id)}">Slet</button></div></div>`;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
@@ -3737,7 +3737,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222030000';
+const APP_VERSION = '20261222031500';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4124,9 +4124,10 @@ function flJudge(G, T) {
   const n = Math.round(s.v * (f.raw.b - f.raw.a) + 0.2);
   return { e: 1, n: f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 4 ? n : 0 };
 }
-// Automatisk gennemgang: ét klip ad gangen, når træneren er i Klip eller Analyse, kameraet er slukket, og ingen rører skærmen
-const ar = { busy: false, left: 0, tot: 0, skip: new Set() };
-const arOk = () => trainerOk && !running && !document.hidden && (view === 'clips' || view === 'data') && !assigning && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
+// Automatisk gennemgang: ét klip ad gangen, når Klip eller Analyse er fremme, kameraet er slukket, og ingen rører skærmen.
+// Den startes af en træner, men kører færdig bag låsen: kodeskærmen viser kun, hvor langt den er.
+const ar = { wl: null, busy: false, left: 0, tot: 0, skip: new Set() };
+const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && !assigning && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
 async function arRun() {
   if (ar.busy || !trainerOk) return;
   ar.busy = true; let done = 0;
@@ -4134,19 +4135,22 @@ async function arRun() {
     const todo = (await liveClips()).filter((c) => c.g !== TEAM && !jumps[c.id]?.e && !jumps[c.id]?.x && !ar.skip.has(c.id) && c.at > Date.now() - JU_KEEP && !/^Holdomgang/.test(c.d || ''));
     ar.tot = todo.length; ar.left = todo.length;
     for (const c of todo) {
-      arShow(); while (trainerOk && !arOk()) await sleep(700);
-      if (!trainerOk) break;
+      arShow(); while (!arOk()) await sleep(700);
+      if (!ar.wl || ar.wl.released) { try { ar.wl = await navigator.wakeLock?.request('screen'); } catch { ar.wl = null; } } // hold skærmen tændt imens
       if (delPend.has(c.id) || delDone.has(c.id)) { ar.left--; continue; }
-      let j = null, u = null; const stop = () => !trainerOk || running;
+      let j = null, u = null; const stop = () => running || document.hidden || !(view === 'clips' || view === 'data');
       try { const full = await getAny(c.id), bl = full && (await plBlobFor(full)); if (bl) { u = URL.createObjectURL(bl); const d = await flRead(u, stop); if (d) { await sleep(0); j = flJudge(d.G, d.T); } } } catch (e) { console.warn('gennemgang', e); }
       if (u) URL.revokeObjectURL(u);
-      if (j && !delPend.has(c.id) && !delDone.has(c.id)) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, ...(jumps[c.id] ? {} : { g: now1.g > 0 ? now1.g : 0 }) }); } else if (!j) ar.skip.add(c.id);
+      if (j && !delPend.has(c.id) && !delDone.has(c.id)) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, ...(jumps[c.id] ? {} : { g: now1.g > 0 ? now1.g : 0 }) }); } else if (!j && !stop()) ar.skip.add(c.id);
       if (j) done++;
       ar.left--; await sleep(50);
     }
-  } finally { ar.busy = false; arShow(); if (done && trainerOk) { if (view === 'data') daDraw(); else if (view === 'clips' && !assigning && !listBusy()) renderClips(); } }
+  } finally { ar.busy = false; arShow(); try { await ar.wl?.release(); } catch {} ar.wl = null; if (done && trainerOk) { if (view === 'data') daDraw(); else if (view === 'clips' && !assigning && !listBusy()) renderClips(); } }
 }
-function arShow() { document.querySelectorAll('.arTxt').forEach((el) => { el.textContent = ar.busy && ar.left ? `Gennemgår klip ${ar.tot - ar.left + 1} af ${ar.tot} …` : ''; }); }
+function arShow() {
+  const pin = !trainerOk && ar.busy && (view === 'clips' || view === 'data') && $(view + 'Wrap').querySelector('form.pin');
+  if (pin && !pin.querySelector('.arTxt')) pin.insertAdjacentHTML('beforeend', '<p class="muted arTxt" role="status"></p>');
+  document.querySelectorAll('.arTxt').forEach((el) => { el.textContent = ar.busy && ar.left ? `Gennemgår klip ${ar.tot - ar.left + 1} af ${ar.tot} …` : ''; }); }
 const nTxt = (n) => `${n} ${n === 1 ? 'salto' : 'saltoer'}`;
 async function maFind() {
   const c = plClip, tok = ++ma.tok; if (!c) return;
