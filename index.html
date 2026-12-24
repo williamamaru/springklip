@@ -12,15 +12,14 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Springklip</title>
+<script src="tema.js"></script>
 <style>
 /* Springklip: designsystem "Protokollen".
    En sikker stævneprotokol: hvide flader, streger, rækker og smalle, tydelige tal. Videoen er det eneste mørke på siden.
    Blå = handling. Gul overstregning = mangler noget eller afviger. Rød = optager. Grøn = gemt/i orden.
-   Ingen skygger på flader, ingen farveovergange, 4 px hjørner. Overgange højst 120 ms. Skrift: Barlow (OFL), ligger i fonts/. */
-@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
+   Ingen skygger på flader, ingen farveovergange, 4 px hjørner. Overgange højst 120 ms. Skrift: Calibri. Enheder uden Calibri (fx iPad) bruger Carlito (OFL) i fonts/, som har samme bredder. */
+@font-face{font-family:Carlito;font-weight:400;font-display:swap;src:url(fonts/carlito-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Carlito;font-weight:700;font-display:swap;src:url(fonts/carlito-latin-700-normal.woff2) format("woff2")}
 :root{
   --bg:#edf0f2;        /* sidens bund */
   --panel:#ffffff;     /* flader, tabeller, bjælker */
@@ -40,14 +39,27 @@
   --rec:#c8281e;--rec-ink:#ffffff;
   --ok:#197348;--bad:#b3261e;
   --stage:#0c1116;     /* kun bag video */
-  --font:Barlow,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;           /* brødtekst */
-  --font-t:"Barlow Semi Condensed",Barlow,-apple-system,"Arial Narrow",Arial,sans-serif; /* overskrifter, navne, tal, knapper */
-  --fs-xs:14px;--fs-s:16px;--fs-m:18px;--fs-l:21px;--fs-xl:28px;--fs-xxl:34px;
+  --font:Calibri,Carlito,"Segoe UI",Arial,sans-serif;
+  --font-t:var(--font);
+  --fs-xs:15px;--fs-s:17px;--fs-m:19px;--fs-l:22px;--fs-xl:30px;--fs-xxl:36px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
   --r-ctl:4px;--r-box:4px;--hit:44px;
   --shadow:0 4px 16px rgb(19 33 46 / .28);  /* kun det, der ligger oven på noget andet */
+  --sel:#dfe9f4;--bar:#9db9d8;--l2:#5b87b8;  /* valgt række, søjler, skridt */
+  --tip:#13212e;--tip-ink:#ffffff;            /* beskeder oven på siden */
   --t:120ms ease-out;
   font:var(--fs-m)/1.45 var(--font);color-scheme:light;-webkit-text-size-adjust:100%;
+}
+:root[data-tema=moerk]{ /* aftenblå, ikke grå: samme betydning af farverne som i den lyse */
+  --bg:#0d1a27;--panel:#142536;--raise:#1b3045;--raise-2:#264059;
+  --line:#294056;--line-2:#45617c;--line-ctl:#7089a1;
+  --ink:#f1f5f9;--ink-2:#d3dde6;--muted:#a3b5c6;
+  --acc:#86bdff;--acc-hi:#a9d0ff;--acc-ink:#0b1826;
+  --mark:#f0d264;--mark-ink:#13212e;
+  --rec:#e0473c;--ok:#62cf98;--bad:#ff9a90;
+  --stage:#050a10;--shadow:0 4px 18px rgb(0 0 0 / .55);
+  --sel:#21405f;--bar:#4d7eb0;--l2:#6ea3da;--tip:#f1f5f9;--tip-ink:#13212e;
+  color-scheme:dark;
 }
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none}
@@ -98,7 +110,7 @@ input[type=text],input[type=number],input[type=password],select{
   background:var(--panel);color:var(--ink);font-size:var(--fs-m)}
 input[type=text],input[type=number],input[type=password],select{border-color:var(--line-ctl)}
 select{padding-right:var(--s6);appearance:none;-webkit-appearance:none;font-weight:600;
-  background:var(--raise) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23526270' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center}
+  background:var(--raise) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237a8fa3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center}
 input::placeholder{color:var(--muted);opacity:.8}
 input[type=text]:focus-visible,input[type=number]:focus-visible,input[type=password]:focus-visible,select:focus-visible{outline-offset:0;border-color:var(--acc)}
 input[type=range]{accent-color:var(--acc);height:var(--hit);margin:0;cursor:pointer}
@@ -157,7 +169,7 @@ main{min-height:0;overflow:hidden;position:relative}
 /* meddelelse: ligger i body over alle sider, afspiller og dialoger (z-index over .modal og opdateringsknappen).
    Mørk plade med hvid tekst, som tallene i billedet. Tager ikke imod tryk. */
 .toast{position:fixed;top:calc(env(safe-area-inset-top) + 68px);right:var(--s3);z-index:40;max-width:min(60%,520px);padding:10px var(--s4);border-radius:var(--r-ctl);
-  background:var(--ink);color:#fff;
+  background:var(--tip);color:var(--tip-ink);
   font-size:var(--fs-l);font-weight:700;line-height:1.25;box-shadow:var(--shadow);pointer-events:none;animation:in var(--t)}
 /* under holdomgang tegnes et rødt mærke øverst i live-billedet: læg meddelelser under det */
 body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-inset-top) + 112px)}
@@ -257,7 +269,7 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .clip button.thumb svg.play{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;fill:rgb(0 0 0 / .62);stroke:#fff;stroke-width:1.5}
 .clip button.thumb svg.play path{fill:#fff;stroke:none}
 .clip .who{font-size:var(--fs-l);font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.clip .who.unk{justify-self:start;background:var(--mark);padding:0 var(--s2)}
+.clip .who.unk{justify-self:start;background:var(--mark);padding:0 var(--s2);color:var(--mark-ink)}
 .clip .who small{font-size:var(--fs-xs);font-weight:600;color:var(--muted)}
 .clip .meta .tag{justify-self:start;padding:2px var(--s2);border:1px solid var(--line-2);border-radius:var(--r-ctl);font-size:var(--fs-xs);font-weight:700;color:var(--ink-2)}
 .row.filt{margin-top:var(--s3);gap:var(--s3)}
@@ -308,7 +320,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 #juBar select{flex:1 1 180px;max-width:320px}
 .asType{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}.asType select{flex:1 1 180px}
 /* ---------- Analyse: samme hvide flader som resten ---------- */
-#data{--l1:#197348;--l2:#5b87b8;--l3:#b3261e}
+#data{--l1:var(--ok);--l3:var(--bad)}
 #dataWrap{max-width:1280px}
 .gl{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box);padding:var(--s4) var(--s5) var(--s5)}
 .daHead{display:flex;align-items:baseline;gap:var(--s3);margin-bottom:var(--s3)}.daHead h2{margin:0}
@@ -318,7 +330,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .daK{display:grid;align-content:start;gap:2px;padding:var(--s4)}.daK b{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}.daK span,.daK small{font-size:var(--fs-xs);color:var(--ink-2)}.daK small{color:var(--muted)}
 .daGrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--s4)}.w5{grid-column:span 5}.w7{grid-column:span 7}.w12{grid-column:span 12}
 .gl h3{margin:0 0 var(--s1);font-size:var(--fs-m)}.daSub{margin:0 0 var(--s3);font-size:var(--fs-xs);color:var(--muted)}.daNone{margin:var(--s3) 0 0;font-size:var(--fs-s);color:var(--ink-2)}
-.daCols{display:flex;align-items:flex-end;gap:2px;margin-top:var(--s4)}.daCol{flex:1;max-width:64px;display:grid;justify-items:center;gap:4px;font-size:var(--fs-xs)}.daCol em{font-style:normal;font-weight:700}.daCol i{width:min(28px,80%);background:#9db9d8;border-radius:4px 4px 0 0}.daCol i.now{background:var(--acc)}.daCol span{color:var(--muted)}
+.daCols{display:flex;align-items:flex-end;gap:2px;margin-top:var(--s4)}.daCol{flex:1;max-width:64px;display:grid;justify-items:center;gap:4px;font-size:var(--fs-xs)}.daCol em{font-style:normal;font-weight:700}.daCol i{width:min(28px,80%);background:var(--bar);border-radius:4px 4px 0 0}.daCol i.now{background:var(--acc)}.daCol span{color:var(--muted)}
 .daH{display:grid;gap:var(--s2)}.daH>div{display:grid;grid-template-columns:minmax(90px,34%) 1fr 34px 76px;align-items:center;gap:var(--s3);font-size:var(--fs-s);min-height:30px}.daH.mis>div{grid-template-columns:90px 1fr 56px}.daH.mis+.row{margin-top:var(--s4)}
 .daH i{position:relative;height:10px;border-radius:5px;background:var(--raise-2)}.daH u{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0}.daH s{position:absolute;top:-5px;width:2px;height:20px;margin-left:-1px;background:var(--ink)}.daH b{text-align:right;font-variant-numeric:tabular-nums}.daH small{color:var(--muted);font-size:var(--fs-xs)}
 .daStack{display:flex;gap:2px;height:26px;margin:var(--s3) 0}.daStack i{border-radius:4px}.l1{background:var(--l1)}.l2{background:var(--l2)}.l3{background:var(--l3)}
@@ -332,8 +344,8 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .daLine{width:100%;height:auto;display:block}.daLine line{stroke:var(--line)}.daLine polyline{fill:none;stroke:var(--acc);stroke-width:2}.daLine circle{fill:var(--acc);stroke:var(--panel);stroke-width:2}.daLine .hit{fill:transparent;stroke:none}.daLine text{fill:var(--muted);font-size:14px}
 .daBig{font-size:34px;font-weight:700;margin:var(--s2) 0}
 #data summary{cursor:pointer;font-weight:700;min-height:var(--hit);display:flex;align-items:center}#data details .row{margin-top:var(--s3)}#data textarea{width:100%;font:inherit;color:inherit;border:1px solid;border-radius:var(--r-ctl);padding:var(--s3);margin-top:var(--s2)}#data details select{width:auto}
-#dTip{position:fixed;z-index:9;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);font-size:var(--fs-xs);max-width:260px;pointer-events:none;background:var(--ink);color:#fff}
-.daSus{border-color:var(--mark-ink);border-left-width:1px;background:var(--mark);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s4);margin-bottom:var(--s4)}.daSus p{margin:0;flex:1 1 300px;font-size:var(--fs-s)}.daH .dim u{background:var(--line-2)}
+#dTip{position:fixed;z-index:9;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);font-size:var(--fs-xs);max-width:260px;pointer-events:none;background:var(--tip);color:var(--tip-ink)}
+.daSus{border-color:var(--mark-ink);border-left-width:1px;background:var(--mark);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s4);margin-bottom:var(--s4);color:var(--mark-ink)}.daSus p{margin:0;flex:1 1 300px;font-size:var(--fs-s)}.daH .dim u{background:var(--line-2)}
 #data [data-fk]{cursor:pointer;border-radius:8px;min-height:var(--hit)}#data .daLeg [data-fk]{display:flex;align-items:center;gap:4px}@media (hover:hover){#data [data-fk]:hover{background:var(--bg)}}#data .daH [data-fk]>span{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:4px}.fRow{margin:var(--s3) 0}
 .daStart{text-align:center;padding:var(--s6) var(--s5);margin-bottom:var(--s4)}.daStart b{font-size:var(--fs-l)}.daStart p{margin:var(--s1) 0 0;color:var(--ink-2)}
 .daTom :is(.daFil,.daKs,.daEm){display:none}
@@ -365,7 +377,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .sec details[open] summary{margin-bottom:var(--s3)}
 .sec details>*+*{margin-top:var(--s3)}
 .sec details .seg{display:flex;width:max-content}
-.fpsTxt{font-size:17px;line-height:1.35;margin:var(--s2) 0}.fpsTxt[data-k=ok],.fpsTxt[data-k=warn]{font-weight:700}.fpsTxt[data-k=warn]{background:var(--mark);padding:2px 8px}
+.fpsTxt{font-size:17px;line-height:1.35;margin:var(--s2) 0}.fpsTxt[data-k=ok],.fpsTxt[data-k=warn]{font-weight:700}.fpsTxt[data-k=warn]{background:var(--mark);padding:2px 8px;color:var(--mark-ink)}
 .ends{display:flex;justify-content:space-between;font-size:var(--fs-s);color:var(--muted)}
 .help{font-size:var(--fs-s)}
 td.code .cv{display:inline-block;min-width:7.5em;font-size:var(--fs-m);font-weight:700;letter-spacing:.14em;font-variant-numeric:tabular-nums;vertical-align:middle}
@@ -435,11 +447,11 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 /* ---------- Fortryd-bjælke (slet med ét tryk) ---------- */
 .undoBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + var(--s4));transform:translateX(-50%);z-index:41;display:flex;align-items:center;gap:var(--s4);
   max-width:calc(100% - 2 * var(--s3));padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:var(--r-box);overflow:hidden;
-  background:var(--ink);color:#fff;box-shadow:var(--shadow);font-size:var(--fs-m);font-weight:700;animation:in var(--t)}
+  background:var(--tip);color:var(--tip-ink);box-shadow:var(--shadow);font-size:var(--fs-m);font-weight:700;animation:in var(--t)}
 .undoBar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.undoBar button.acc{background:#fff;border-color:#fff;color:var(--ink)}
+.undoBar button.acc{background:var(--tip-ink);border-color:var(--tip-ink);color:var(--tip)}
 .undoBar button{min-height:48px;padding:0 var(--s5);flex:none}
-.undoBar i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--mark);transform-origin:left}
+.undoBar i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--mark);transform-origin:left;color:var(--mark-ink)}
 @keyframes undoT{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 /* slettet kort: bliver stående (listen hopper ikke) med Fortryd */
 .clip{position:relative}
@@ -485,7 +497,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 button.asN{position:relative;min-height:64px;padding:var(--s2) var(--s3);display:grid;place-items:center;text-align:center}
 button.asN b{font-size:var(--fs-l);font-weight:800;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 button.asN span{position:absolute;right:6px;top:4px;font-size:var(--fs-xs);font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
-button.asN.on span{color:#fff}
+button.asN.on span{color:var(--bg)}
 button.asN.sugB{min-height:72px;border-color:var(--ink-2)}
 /* altid én linje, så navnene under den står stille fra klip til klip */
 .asChips{display:flex;gap:var(--s2);margin:0 0 var(--s2);height:48px;padding:2px;overflow-x:auto;scrollbar-width:none}.asChips button{flex:none}
@@ -526,9 +538,9 @@ button.asN.team b{font-size:var(--fs-m)}
 .clip .kl b{font-size:var(--fs-m);margin-right:var(--s1)}.clip .kl{font-size:var(--fs-s);color:var(--muted)}.clip .kl b{color:var(--ink)}
 .clip .typ,.clip .lan{font-size:var(--fs-s)}.clip .typ i{font-style:normal;color:var(--muted)}
 .clip .meta select{min-height:var(--hit);font-size:19px;font-weight:700;padding-left:var(--s3);padding-right:28px;background-position:right 10px center;text-overflow:ellipsis;border-color:var(--line)}
-.clip.unk .meta select{background-color:var(--mark);border-color:var(--mark)}
+.clip.unk .meta select{background-color:var(--mark);border-color:var(--mark);color:var(--mark-ink)}
 .grid:not(.picking) .clip .who{display:none}
-#clipsWrap .clip.sel{outline:0;background:#dfe9f4}
+#clipsWrap .clip.sel{outline:0;background:var(--sel)}
 #clipsWrap .clip button.thumb svg.play{width:32px;height:32px;margin:-16px 0 0 -16px}
 #clipsWrap .goneOv{grid-auto-flow:column;align-items:center}
 @media (min-width:701px) and (max-width:1000px){#clipsWrap .clip .meta{grid-template-columns:176px 112px minmax(0,1fr) 56px auto;gap:var(--s3);padding:var(--s2) var(--s3)}.colh{grid-template-columns:148px 176px 112px minmax(0,1fr) 56px auto;gap:var(--s3)}}
@@ -644,6 +656,7 @@ button.asN.team b{font-size:var(--fs-m)}
 .ciList h3{margin:0 0 8px;font-size:17px}
 .ciRow{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}.ciRow span{flex:1}
 @media (max-width:700px){.modal.ci .top b{flex:1 1 100%}.ciBody{grid-template-columns:1fr;grid-template-rows:auto auto}.ciMsg{font-size:26px}}
+.daSus,.daSus p,.daSus b{color:var(--mark-ink)}
 </style>
 </head>
 <body>

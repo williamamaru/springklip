@@ -11,4 +11,4 @@ Det forsinkede live-billede gemmes ikke; det ligger kun kortvarigt i hukommelsen
 
 Nummerlæsningen bruger [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (MIT, se `lib/LICENSE-js-aruco2.txt`).
 
-Skriften er [Barlow](https://github.com/jpt/barlow) (SIL Open Font License 1.1, se `fonts/OFL-Barlow.txt`).
+Skrift: Calibri, når enheden har den, ellers Carlito (SIL Open Font License 1.1, se fonts/OFL-Carlito.txt).

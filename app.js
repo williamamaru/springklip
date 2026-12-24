@@ -3509,6 +3509,8 @@ function renderSetup() {
       <button id="setLock"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Lås</button></div>
     <p class="muted">Opsætningen låser sig selv, når du går tilbage til Live, og efter 5 minutter uden tryk.</p>
     <div class="sec cloudSec"></div>
+    <div class="sec"><h3>Udseende</h3><p class="muted">Gælder kun denne enhed.</p>
+      <div class="seg" id="temaSeg" role="group" aria-label="Udseende">${[['lys', 'Lys'], ['moerk', 'Mørk'], ['auto', 'Følg enheden']].map(([v, t]) => `<button data-tm="${v}" class="${springklipTema.get() === v ? 'on' : ''}" aria-pressed="${springklipTema.get() === v}">${t}</button>`).join('')}</div></div>
     <div class="sec"><h3>Gymnaster</h3>
       <p class="muted">Nummeret passer til skiltet. Tryk på "Vis" for at se en gymnasts kode, og giv hende den personligt. Koden skjules igen efter 15 sekunder. Med koden kan hun se sine egne spring på williamamaru.github.io/springklip/#mine.</p>
       <table><thead><tr><th>Nr.</th><th>Navn</th><th>Kode</th><th></th></tr></thead><tbody>
@@ -3614,6 +3616,7 @@ function renderSetup() {
     save(); toast(`Skifter til ${fpsWant} billeder i sekundet …`);
     setTimeout(() => location.reload(), 600);
   };
+  $('temaSeg').onclick = (e) => { const b = e.target.closest('[data-tm]'); if (!b) return; springklipTema.set(b.dataset.tm); $('temaSeg').querySelectorAll('[data-tm]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   $('tojBtn').onclick = () => { S.toj = !S.toj; if (!S.toj) tjClear(); save(); const b = $('tojBtn'); b.textContent = S.toj ? 'Til' : 'Fra'; b.classList.toggle('on', S.toj); b.setAttribute('aria-pressed', S.toj); };
   $('sens').oninput = (e) => { S.sens = +e.target.value; $('sensV').textContent = dk1(S.sens); e.target.setAttribute('aria-valuetext', dk1(S.sens) + ' procent'); save(); };
   $('keep').onchange = (e) => { S.keepDays = Math.max(1, +e.target.value || 10); save(); $('keepNote').textContent = S.keepDays; };
