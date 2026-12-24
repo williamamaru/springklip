@@ -2,42 +2,52 @@
 <html lang="da">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; connect-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; connect-src 'self' blob: https://njunnxxyidmycxgspybd.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#14181c">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Springklip</title>
 <style>
-/* Springklip – designsystem.
-   Brug: iPad på stativ i en idrætshal (forsinket video), trænerens lister og gymnasternes egne telefoner.
-   Videoen er hovedsagen: grafitgrå ramme, sort scene, betjening samlet i én bjælke.
-   Én accent: landingsmåttens orange (samme farve som markeringerne på kamerabilledet) – kun til primære handlinger og valgt billede.
-   Signalfarver: rød = optager, grøn = klip slået til / OK. Ingen blur/skygger over videoen; overgange ≤ 120 ms på opacity/transform. */
+/* Springklip: designsystem "Protokollen".
+   En sikker stævneprotokol: hvide flader, streger, rækker og smalle, tydelige tal. Videoen er det eneste mørke på siden.
+   Blå = handling. Gul overstregning = mangler noget eller afviger. Rød = optager. Grøn = gemt/i orden.
+   Ingen skygger på flader, ingen farveovergange, 4 px hjørner. Overgange højst 120 ms. Skrift: Barlow (OFL), ligger i fonts/. */
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
 :root{
-  /* neutral grafit */
-  --bg:#14181c;--panel:#1b2026;--raise:#252b33;--raise-2:#2e353e;--line:#363e48;--line-2:#4a5360;
-  /* kant på felter: mindst 3:1 mod baggrunden */
-  --line-ctl:#6b7583;
-  --ink:#f1f3f5;--ink-2:#c9d0d7;--muted:#9da8b4;--stage:#000;
-  /* accent + signaler */
-  --acc:#f29a1f;--acc-hi:#f7ad44;--acc-ink:#1d1203;
-  --rec:#d63c2f;--rec-ink:#fff;--ok:#3fb47c;--bad:#ff7d70;
-  /* typografi: systemfont, skala ca. 1,2 */
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  --fs-xs:14px;--fs-s:15px;--fs-m:17px;--fs-l:20px;--fs-xl:26px;--fs-xxl:32px;
-  /* afstande (4-trin) */
+  --bg:#edf0f2;        /* sidens bund */
+  --panel:#ffffff;     /* flader, tabeller, bjælker */
+  --raise:#ffffff;     /* knapper */
+  --raise-2:#e3e8ec;   /* knap under pegefeltet, valgt træning */
+  --line:#cdd5db;      /* streger mellem rækker */
+  --line-2:#a3afb9;    /* kant på sekundære knapper */
+  --line-ctl:#74828e;  /* kant på felter, 3:1 */
+  --ink:#13212e;       /* tekst */
+  --ink-2:#33434f;     /* brødtekst */
+  --muted:#526270;     /* hjælpetekst, mindst 4,5:1 på bg og panel */
+  --acc:#0b4f9e;       /* handling (tumblebanens blå) */
+  --acc-hi:#083f80;    /* under pegefeltet */
+  --acc-ink:#ffffff;
+  --mark:#ffe169;      /* overstregning: mangler navn, skal tjekkes */
+  --mark-ink:#13212e;
+  --rec:#c8281e;--rec-ink:#ffffff;
+  --ok:#197348;--bad:#b3261e;
+  --stage:#0c1116;     /* kun bag video */
+  --font:Barlow,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;           /* brødtekst */
+  --font-t:"Barlow Semi Condensed",Barlow,-apple-system,"Arial Narrow",Arial,sans-serif; /* overskrifter, navne, tal, knapper */
+  --fs-xs:14px;--fs-s:16px;--fs-m:18px;--fs-l:21px;--fs-xl:28px;--fs-xxl:34px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
-  /* former: små for betjening, større for flader */
-  --r-ctl:8px;--r-box:12px;
-  --hit:44px;
-  --shadow:0 6px 24px rgb(0 0 0 / .45);
+  --r-ctl:4px;--r-box:4px;--hit:44px;
+  --shadow:0 4px 16px rgb(19 33 46 / .28);  /* kun det, der ligger oven på noget andet */
   --t:120ms ease-out;
-  font:var(--fs-m)/1.45 var(--font);color-scheme:dark;-webkit-text-size-adjust:100%;
+  font:var(--fs-m)/1.45 var(--font);color-scheme:light;-webkit-text-size-adjust:100%;
 }
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none}
@@ -45,13 +55,15 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr);padding:env(safe-area-in
 [hidden]{display:none!important}
 h1,h2,h3{font-weight:700;letter-spacing:-.01em;line-height:1.2}
 a{color:var(--acc)}
+h1,h2,h3,button,select,nav,.logo,.status,b,#scrubTxt,.pvT,.toast,.undoBar,#stBadge{font-family:var(--font-t)}
+mark{background:var(--mark);color:var(--mark-ink);padding:1px 6px}
 svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* ---------- knapper ---------- */
 button,input,select{font:inherit;color:inherit}
-button{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);
-  min-height:var(--hit);padding:0 var(--s4);border:1px solid var(--line);border-radius:var(--r-ctl);
-  background:var(--raise);color:var(--ink);font-size:var(--fs-s);font-weight:600;line-height:1.2;
+button{letter-spacing:.005em;display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);
+  min-height:var(--hit);padding:0 var(--s4);border:1px solid var(--line-2);border-radius:var(--r-ctl);
+  background:var(--raise);color:var(--ink);font-size:17px;font-weight:600;line-height:1.2;
   cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;
   transition:background-color var(--t),border-color var(--t),transform var(--t)}
 @media (hover:hover){button:hover{background:var(--raise-2);border-color:var(--line-2)}}
@@ -59,17 +71,17 @@ button:active{transform:translateY(1px)}
 button.acc{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:700}
 @media (hover:hover){button.acc:hover{background:var(--acc-hi);border-color:var(--acc-hi)}
 button.ghost:hover{background:var(--raise);color:var(--ink)}}
-/* sekundære knapper: gennemsigtige, men med synlig kant, så de ikke ligner tekst */
-button.ghost{background:transparent;border-color:var(--line-2);color:var(--ink)}
+/* sekundære knapper: hvide med kant; .ghost bruges til de mindst vigtige */
+button.ghost{color:var(--ink)}
 button.bad{color:var(--bad)}
 button.bad:not(.ghost){border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
-button:disabled,button:disabled:hover{opacity:.42;cursor:not-allowed;transform:none;background:var(--raise);border-color:var(--line)}
+button:disabled,button:disabled:hover{opacity:.5;cursor:not-allowed;transform:none;background:var(--raise);border-color:var(--line)}
 button.acc:disabled,button.acc:disabled:hover{background:var(--raise);border-color:var(--line);color:var(--ink-2)}
 :focus{outline:none}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* tænd/sluk-knapper (aria-pressed) og valgte knapper */
 button[aria-pressed=true],button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-button[aria-pressed=true]:hover,button.on:hover{background:#fff;border-color:#fff}
+button[aria-pressed=true]:hover,button.on:hover{background:var(--ink-2);border-color:var(--ink-2)}
 /* Klip: til/fra viser tilstanden med en prik: grøn = spring gemmes */
 /* Vis/Skjul ved koder: teksten skifter, knappen skal ikke se "valgt" ud */
 td.code button[aria-pressed=true],td.code button[aria-pressed=true]:hover,button.pinEye[aria-pressed=true],button.pinEye[aria-pressed=true]:hover{background:transparent;border-color:var(--line-2);color:var(--ink)}
@@ -86,7 +98,7 @@ input[type=text],input[type=number],input[type=password],select{
   background:var(--panel);color:var(--ink);font-size:var(--fs-m)}
 input[type=text],input[type=number],input[type=password],select{border-color:var(--line-ctl)}
 select{padding-right:var(--s6);appearance:none;-webkit-appearance:none;font-weight:600;
-  background:var(--raise) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239da8b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center}
+  background:var(--raise) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23526270' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center}
 input::placeholder{color:var(--muted);opacity:.8}
 input[type=text]:focus-visible,input[type=number]:focus-visible,input[type=password]:focus-visible,select:focus-visible{outline-offset:0;border-color:var(--acc)}
 input[type=range]{accent-color:var(--acc);height:var(--hit);margin:0;cursor:pointer}
@@ -97,9 +109,8 @@ label{color:var(--ink-2)}
 /* ---------- topbjælke ---------- */
 header{display:flex;align-items:center;gap:var(--s3);padding:var(--s1) var(--s4);background:var(--panel);border-bottom:1px solid var(--line);min-height:56px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:var(--fs-l);letter-spacing:-.015em;margin-right:var(--s3);white-space:nowrap}
-.logo::before{content:"";width:6px;height:22px;border-radius:2px;background:var(--acc)}
 nav{display:flex;gap:var(--s1);align-self:stretch}
-nav button{position:relative;align-self:stretch;min-height:48px;padding:0 var(--s3);background:transparent;border:0;border-radius:0;color:var(--muted);font-size:var(--fs-s)}
+nav button{position:relative;align-self:stretch;min-height:48px;padding:0 var(--s3);background:transparent;border:0;border-radius:0;color:var(--muted);font-size:var(--fs-s);white-space:nowrap}
 nav button:hover{background:transparent;color:var(--ink)}
 nav button.on,nav button.on:hover{background:transparent;color:var(--ink)}
 nav button.on::after{content:"";position:absolute;left:var(--s3);right:var(--s3);bottom:0;height:3px;border-radius:2px 2px 0 0;background:var(--acc)}
@@ -122,19 +133,18 @@ main{min-height:0;overflow:hidden;position:relative}
 .startbox,.zonehelp{z-index:3}
 /* tekst og knapper i hvert billede: pladsen sættes af pvLayout i app.js, kun knapperne tager imod tryk */
 .pv{position:absolute;z-index:2;overflow:hidden;pointer-events:none}
-.pvF{position:absolute;border:2px solid var(--acc)}
-/* ingen boks: hvid/orange tekst med mørk kant kan læses på både sort og lyst billede */
-.pvT{position:absolute;max-width:calc(100% - 20px);display:flex;align-items:center;gap:7px;color:#fff;font-size:19px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:pre-wrap;
-  text-shadow:1.5px 0 #000,-1.5px 0 #000,0 1.5px #000,0 -1.5px #000,1.1px 1.1px #000,-1.1px 1.1px #000,1.1px -1.1px #000,-1.1px -1.1px #000,0 0 5px rgb(0 0 0 / .9)}
-.pvT svg{display:none;flex:none;width:13px;height:15px;fill:currentColor;stroke:#000;stroke-width:1.3;overflow:visible}
+.pvF{position:absolute;border:3px solid var(--mark)}
+/* tallet står på en fast mørk plade, så det kan læses på både lyst og mørkt billede */
+.pvT{position:absolute;max-width:calc(100% - 20px);display:flex;align-items:center;gap:7px;padding:1px 9px 2px;background:var(--stage);color:#fff;font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;white-space:pre-wrap}
+.pvT svg{display:none;flex:none;width:13px;height:15px;fill:currentColor;overflow:visible}
 .pvT.pau svg{display:block}
-.pvT.dev{color:var(--acc-hi)}
+.pvT.dev{background:var(--mark);color:var(--mark-ink)}
 .pvT.lg{font-size:24px}
 .pvT.drag{font-size:30px}
 .pvR{position:absolute;left:0;right:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:0 6px}
-.pv button{touch-action:none;min-width:52px;height:46px;padding:0 10px;background:rgb(20 24 28 / .74);border-color:rgb(255 255 255 / .28);color:#fff;font-size:var(--fs-l);font-weight:700}
+.pv button{touch-action:none;min-width:52px;height:46px;padding:0 10px;background:rgb(12 17 22 / .86);border-color:rgb(255 255 255 / .28);color:#fff;font-size:var(--fs-l);font-weight:700}
 @media (hover:hover){.pv button:hover{background:rgb(46 53 62 / .9)}}
-.pv button[aria-pressed=true],.pv button[aria-pressed=true]:hover{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.pv button[aria-pressed=true],.pv button[aria-pressed=true]:hover{background:var(--mark);border-color:var(--mark);color:var(--mark-ink)}
 .pvR button[data-n]{font-size:var(--fs-s);padding:0 14px}
 .pvR.mini button:not([data-n]){display:none} /* kun Nulstil bliver stående i et efterladt billede */
 .pvR button.no{visibility:hidden} /* pladsen holdes, så de andre knapper ikke flytter sig under fingeren */
@@ -145,9 +155,9 @@ main{min-height:0;overflow:hidden;position:relative}
 .pvR.show,.pvAll.show,#fsExit.show{opacity:1;visibility:visible}
 .pvR.armed button,.pvAll.armed,#fsExit.armed{pointer-events:auto}
 /* meddelelse: ligger i body over alle sider, afspiller og dialoger (z-index over .modal og opdateringsknappen).
-   Grafitgrå flade med orange kant – læsbar på afstand over video, ingen blur. Tager ikke imod tryk. */
+   Mørk plade med hvid tekst, som tallene i billedet. Tager ikke imod tryk. */
 .toast{position:fixed;top:calc(env(safe-area-inset-top) + 68px);right:var(--s3);z-index:40;max-width:min(60%,520px);padding:10px var(--s4);border-radius:var(--r-ctl);
-  background:var(--raise-2);color:var(--ink);border:1px solid var(--line-2);border-left:4px solid var(--acc);
+  background:var(--ink);color:#fff;
   font-size:var(--fs-l);font-weight:700;line-height:1.25;box-shadow:var(--shadow);pointer-events:none;animation:in var(--t)}
 /* under holdomgang tegnes et rødt mærke øverst i live-billedet: læg meddelelser under det */
 body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-inset-top) + 112px)}
@@ -158,7 +168,7 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 .startbox p{margin:0;color:var(--ink-2)}
 .startbox .note{font-size:var(--fs-xs);color:var(--muted)}
 .startbox button.acc{min-height:56px;font-size:var(--fs-l);margin-top:var(--s2)}
-.startbox .err:empty{display:none}
+.startbox .err{color:var(--bad)}.startbox .err:empty{display:none}
 .zonehelp{position:absolute;left:50%;bottom:var(--s3);transform:translateX(-50%);width:min(640px,calc(100% - 24px));
   display:flex;flex-wrap:wrap;gap:var(--s2) var(--s2);align-items:center;justify-content:center;
   padding:var(--s3) var(--s4);background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-box);color:var(--ink-2);font-size:var(--fs-s)}
@@ -174,9 +184,8 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 .zonehelp.min .zgrip{padding:0 var(--s3)}
 
 /* betjeningsbjælke */
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s1) var(--s4) var(--s3);background:var(--panel);border-top:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s2) var(--s4) var(--s3);background:var(--panel);border-top:1px solid var(--line)}
 .bar .grp{display:flex;align-items:center;gap:var(--s2)}
-.bar .grow{flex:1}
 .bar .grp.more{gap:var(--s1)}
 .bar button.ghost{padding:0 var(--s3)}
 .bar label{font-size:var(--fs-xs);color:var(--muted);font-weight:600}
@@ -186,13 +195,15 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 .bar button:has(small){flex-direction:column;gap:0;line-height:1.15}
 #delayLbl{line-height:1.2;text-align:right}
 #pause{min-width:112px}
-.scrubg{flex:1 1 100%;gap:var(--s3)}
-#scrub{height:36px}
-#scrub{flex:1}
+/* øverst: afspilning og spoling samlet. Nederst: klip, opstilling, antal billeder og forsinkelse */
+.bar .play{flex:1 1 100%}
+#scrub{flex:1 1 120px}
+.bar .vis{margin-left:auto}
+#fsBtn{width:var(--hit);padding:0}
 #scrubTxt{min-width:84px;text-align:right;font-size:var(--fs-l);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 #presetSel{width:auto;min-width:140px}
 /* forsinkelsen er det vigtigste tal: stort og tabelcifre */
-#delayIn{width:76px;text-align:center;font-size:var(--fs-xl);font-weight:800;font-variant-numeric:tabular-nums;background:var(--bg);padding:0 var(--s1);-moz-appearance:textfield}
+#delayIn{width:76px;text-align:center;font-size:var(--fs-xl);font-weight:800;font-variant-numeric:tabular-nums;padding:0 var(--s1);-moz-appearance:textfield}
 #delayIn::-webkit-inner-spin-button,#delayIn::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #dMinus,#dPlus{width:var(--hit);padding:0;font-size:var(--fs-xl);font-weight:500}
 .seg{gap:0}
@@ -203,8 +214,7 @@ body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-in
 #layoutSeg button{min-width:48px;font-size:var(--fs-m);font-variant-numeric:tabular-nums}
 .meter{width:64px;height:8px;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--ok)}
-.meter i.hot{background:var(--acc)}
-.mob{display:none}
+.meter i.hot{background:var(--mark-ink)}
 
 body.gymnast nav button:not([data-v=mine]),body.gymnast .status{display:none}
 body.gymnast nav{display:none}
@@ -214,7 +224,7 @@ body.gymnast header{min-height:52px;padding-bottom:var(--s1)}
 body.calm{grid-template-rows:minmax(0,1fr)}
 body.calm header,body.calm .bar{display:none}
 /* bjælken er skjult: en knap nederst til venstre henter den frem. Samme plads bruges til Afslut i fuld skærm */
-.stage button.stageBtn{position:absolute;left:8px;bottom:8px;z-index:3;height:44px;padding:0 12px 0 10px;touch-action:none;background:rgb(20 24 28 / .74);border-color:rgb(255 255 255 / .28);color:#fff}
+.stage button.stageBtn{position:absolute;left:8px;bottom:8px;z-index:3;height:44px;padding:0 12px 0 10px;touch-action:none;background:rgb(12 17 22 / .86);border-color:rgb(255 255 255 / .28);color:#fff}
 #barBtn{display:none}
 body.calm #barBtn{display:inline-flex}
 /* fuld skærm: kun billedet; et tryk viser Afslut i 3 s */
@@ -232,38 +242,46 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .wrap>p.muted,.wrap>.row+p{font-size:var(--fs-s);max-width:90ch;margin:var(--s2) 0 var(--s4)}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 .row h2{margin:0;padding:var(--s1) var(--s2) var(--s1) 0;align-self:center}
+/* overskrift + knapper: på telefon står den ene knap ved overskriften og resten på næste linje */
+.rowT h2{flex:1 0 auto}#lockBtn,#mineOut{order:9}.rowT .br{display:none;flex:0 0 100%}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--s4);margin-top:var(--s4)}
 .grid>button b{font-variant-numeric:tabular-nums}
 .clip{display:grid;grid-template-rows:auto 1fr;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box);overflow:hidden}
-.clip.unk{border-color:var(--acc)}
 .clip.sel{outline:3px solid var(--acc);outline-offset:-1px;border-color:var(--acc)}
 .clip button.thumb{display:block;width:100%;padding:0;border:0;border-radius:0;aspect-ratio:16/9;background:var(--stage) center/cover no-repeat;position:relative}
 .clip button.thumb:hover{background-color:var(--stage);filter:brightness(1.08)}
 .clip button.thumb:active{transform:none}
 .clip button.thumb:focus-visible{outline-offset:-3px}
-.clip button.thumb span{position:absolute;right:var(--s2);bottom:var(--s2);padding:2px var(--s2);border-radius:6px;background:rgb(0 0 0 / .78);color:#fff;font-size:var(--fs-xs);font-weight:700;font-variant-numeric:tabular-nums}
+.clip button.thumb span{position:absolute;right:var(--s2);bottom:var(--s2);padding:2px var(--s2);border-radius:var(--r-ctl);background:rgb(0 0 0 / .78);color:#fff;font-size:var(--fs-xs);font-weight:700;font-variant-numeric:tabular-nums}
 .clip .meta{display:grid;gap:var(--s2);align-content:start;padding:var(--s3)}
 .clip button.thumb svg.play{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;fill:rgb(0 0 0 / .62);stroke:#fff;stroke-width:1.5}
 .clip button.thumb svg.play path{fill:#fff;stroke:none}
 .clip .who{font-size:var(--fs-l);font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.clip .who.unk{color:var(--acc)}
+.clip .who.unk{justify-self:start;background:var(--mark);padding:0 var(--s2)}
 .clip .who small{font-size:var(--fs-xs);font-weight:600;color:var(--muted)}
-.clip .meta .tag{justify-self:start;padding:2px var(--s2);border:1px solid var(--line-2);border-radius:6px;font-size:var(--fs-xs);font-weight:700;color:var(--ink-2)}
+.clip .meta .tag{justify-self:start;padding:2px var(--s2);border:1px solid var(--line-2);border-radius:var(--r-ctl);font-size:var(--fs-xs);font-weight:700;color:var(--ink-2)}
 .row.filt{margin-top:var(--s3);gap:var(--s3)}
 .row.filt select{width:auto;min-width:200px;flex:0 1 260px}
 .row.filt .seg{display:flex}
 /* træningsvælger: vandret rulbar række af træninger (datoer med klip), nyeste først */
 /* status på Live, kan læses på afstand */
-#stBadge{position:absolute;right:12px;top:12px;z-index:2;padding:6px 14px;border-radius:10px;background:rgb(20 24 28 / .78);color:#fff;font-size:26px;font-weight:800;line-height:1.25;pointer-events:none;max-width:70%}
+#stBadge{position:absolute;right:12px;top:12px;z-index:2;padding:4px 12px 5px;border-radius:0;background:rgb(12 17 22 / .92);color:#fff;font-size:26px;font-weight:800;line-height:1.25;pointer-events:none;max-width:70%}
 #stBadge::before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--rec);margin-right:10px;vertical-align:-1px}
-#stBadge.no{background:var(--acc);color:var(--acc-ink)}#stBadge.no::before{display:none}
+#stBadge.no{background:var(--mark);color:var(--mark-ink)}#stBadge.no::before{display:none}
 body:has(#startBox:not([hidden])) .bar{display:none}
 .keep{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:4px 0 14px;font-size:15px;line-height:1.35;cursor:pointer}.keep input{width:26px;height:26px;flex:none;margin:2px 0 0;accent-color:var(--acc)}
-body:has(#live:not([hidden]) #stBadge:not([hidden])) #toast{top:130px}
+/* Én besked ad gangen i billedet: er toppen fremme, står status dér, og en meddelelse tager mærkets plads */
+body:not(.calm):not(.fs) #stBadge:not(.no),body:has(#toast:not([hidden])) #stBadge{visibility:hidden}
+body:is(.calm,.fs):has(#live:not([hidden])) .toast{top:calc(env(safe-area-inset-top) + 12px)}
+/* knapperne er skjult = iPad'en ses på afstand: større tal i billederne */
+body:is(.calm,.fs) .pvT{font-size:32px}
+body:is(.calm,.fs) .pvT.lg{font-size:44px}
+body:is(.calm,.fs) .pv.slim .pvT{font-size:22px}
 .startbox details{border-top:1px solid var(--line);padding-top:var(--s2)}.startbox summary{cursor:pointer;min-height:var(--hit);display:flex;align-items:center;font-weight:600}.startbox details p{margin:0 0 var(--s2)}
 .bar .grp.more{display:none}.bar.open .grp.more{display:flex;flex-wrap:wrap;flex:1 1 100%;padding-top:var(--s2);border-top:1px solid var(--line)}
-.asRec{display:flex;align-items:center;gap:var(--s2);justify-content:space-between;margin:var(--s3) 0 0;padding:2px 2px 2px var(--s3);border-left:3px solid var(--ok);font-size:var(--fs-s)}
-.asWarn{margin:0 0 var(--s2);color:var(--acc-hi);font-size:var(--fs-s);font-weight:600}
+.asRec[hidden]{display:flex!important;visibility:hidden} /* pladsen holdes, så navnene ikke flytter sig */
+.asRec{min-height:48px;background:var(--panel);display:flex;align-items:center;gap:var(--s2);justify-content:space-between;margin:var(--s3) 0 0;padding:2px 2px 2px var(--s3);border-left:3px solid var(--ok);font-size:var(--fs-s)}
+.asWarn{margin:0 0 var(--s2);padding:var(--s2) var(--s3);background:var(--mark);color:var(--mark-ink);font-size:var(--fs-s);font-weight:600}
 button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--acc-ink)}
 .asH small{font-size:var(--fs-xs)!important;font-weight:500}
 @media (max-height:500px){#player:not(.mere) #juBar{display:none}#player.mere #juBar:not([hidden]){display:flex}#stBadge{font-size:20px}}
@@ -271,52 +289,57 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .trains button{flex:none;display:grid;justify-items:start;gap:2px;min-height:56px;padding:var(--s2) var(--s4);text-align:left;white-space:nowrap}
 .trains button b{font-size:var(--fs-m);font-weight:800}
 .trains button span{font-size:var(--fs-xs);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
-.trains button em{font-style:normal;color:var(--acc)}
+.trains button em{font-style:normal;background:var(--mark);color:var(--mark-ink);padding:0 4px}
 .trains button[aria-pressed=true],.trains button[aria-pressed=true]:hover{background:var(--raise-2);border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);color:var(--ink)}
 .trains button[aria-pressed=true] span{color:var(--ink-2)}
 .asDay select{width:auto;min-width:180px}
 .dayh{margin:var(--s5) 0 0;font-size:var(--fs-l);font-weight:800;color:var(--ink)}
 .dayh+.grid{margin-top:var(--s3)}
-#newPill{position:sticky;top:var(--s2);z-index:5;display:flex;margin:0 auto var(--s3);min-height:var(--hit);border-radius:22px;padding:0 var(--s5);font-weight:700}
+#newPill{position:sticky;top:var(--s2);z-index:5;display:flex;margin:0 auto var(--s3);min-height:var(--hit);padding:0 var(--s5);font-weight:700}
 .clip .meta select{min-height:40px;font-size:var(--fs-s);padding-left:var(--s2);padding-right:28px;background-position:right 10px center}
 .clip .meta b{font-size:var(--fs-s);font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
 .clip .meta button.ghost{justify-self:start;padding:0 var(--s2);margin-left:calc(-1 * var(--s2))}
-.empty{padding:var(--s6) var(--s5);margin-top:var(--s4);border:1px dashed var(--line-2);border-radius:var(--r-box);color:var(--ink-2);text-align:center;font-size:var(--fs-m)}
+.empty{padding:var(--s6) var(--s5);margin-top:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box);color:var(--ink-2);text-align:center;font-size:var(--fs-m)}
+.empty button{margin-top:var(--s4)}
 /* opsætning */
-.warn{color:var(--acc-hi);font-weight:700}
-#plErr{position:absolute;inset:0;margin:auto;height:max-content;max-width:30ch;text-align:center;z-index:3}
+.warn{background:var(--mark);color:var(--mark-ink);font-weight:700;padding:1px 6px}
+#recTxt .warn{margin-left:6px}#recTxt .warn:empty{display:none}.status .long{margin-left:4px}
+#plErr{color:#fff!important;position:absolute;inset:0;margin:auto;height:max-content;max-width:30ch;text-align:center;z-index:3}
 #juBar select{flex:1 1 180px;max-width:320px}
 .asType{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}.asType select{flex:1 1 180px}
-/* ---------- Analyse: glaspaneler over en rolig, farvet baggrund ---------- */
-#data{--l1:#3fb47c;--l2:#5a8dee;--l3:#e5604f;background:radial-gradient(60vw 60vw at 8% -10%,rgb(242 154 31 / .30),transparent 60%),radial-gradient(55vw 55vw at 105% 18%,rgb(64 132 255 / .30),transparent 62%),radial-gradient(60vw 60vw at 45% 115%,rgb(36 178 160 / .24),transparent 60%),#0d1117}
+/* ---------- Analyse: samme hvide flader som resten ---------- */
+#data{--l1:#197348;--l2:#5b87b8;--l3:#b3261e}
 #dataWrap{max-width:1280px}
-.gl{position:relative;background:linear-gradient(145deg,rgb(255 255 255 / .11),rgb(255 255 255 / .04) 55%,rgb(255 255 255 / .06));border:1px solid rgb(255 255 255 / .15);border-radius:20px;box-shadow:inset 0 1px 0 rgb(255 255 255 / .22),0 12px 32px rgb(0 0 0 / .32);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%);padding:var(--s4) var(--s5) var(--s5)}
-@media (prefers-reduced-transparency:reduce){.gl{background:var(--panel);-webkit-backdrop-filter:none;backdrop-filter:none}}
+.gl{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-box);padding:var(--s4) var(--s5) var(--s5)}
 .daHead{display:flex;align-items:baseline;gap:var(--s3);margin-bottom:var(--s3)}.daHead h2{margin:0}
-.daFil{display:flex;flex-wrap:wrap;gap:var(--s2);padding:var(--s3);margin-bottom:var(--s4)}.daFil select{width:auto;flex:1 1 170px;max-width:260px}
-#data button:not(.on):not(.acc),#data select,#data textarea{background-color:rgb(255 255 255 / .07);border-color:rgb(255 255 255 / .18)}
-#data option{background:#1b2026}
-.daKs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s4);margin-bottom:var(--s4)}
-.daK{display:grid;align-content:start;gap:2px;padding:var(--s4)}.daK b{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}.daK span,.daK small{font-size:var(--fs-xs);color:var(--ink-2)}.daK small{color:#aeb8c3}
+.daFil{display:flex;flex-wrap:wrap;gap:var(--s2);padding:0;border:0;background:none;margin-bottom:var(--s4)}.daFil.gl{padding:0}.daFil select{width:auto;flex:1 1 170px;max-width:260px}
+/* nøgletal i én samlet række med streger imellem */
+.daKs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;margin-bottom:var(--s4);background:var(--line);border:1px solid var(--line)}.daKs .gl{border:0;border-radius:0}
+.daK{display:grid;align-content:start;gap:2px;padding:var(--s4)}.daK b{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}.daK span,.daK small{font-size:var(--fs-xs);color:var(--ink-2)}.daK small{color:var(--muted)}
 .daGrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--s4)}.w5{grid-column:span 5}.w7{grid-column:span 7}.w12{grid-column:span 12}
-.gl h3{margin:0 0 var(--s1);font-size:var(--fs-m)}.daSub{margin:0 0 var(--s3);font-size:var(--fs-xs);color:#b9c2cc}.daNone{margin:var(--s3) 0 0;font-size:var(--fs-s);color:var(--ink-2)}
-.daCols{display:flex;align-items:flex-end;gap:2px;margin-top:var(--s4)}.daCol{flex:1;max-width:64px;display:grid;justify-items:center;gap:4px;font-size:var(--fs-xs)}.daCol em{font-style:normal;font-weight:700}.daCol i{width:min(28px,80%);background:rgb(242 154 31 / .5);border-radius:4px 4px 0 0}.daCol i.now{background:var(--acc)}.daCol span{color:#b9c2cc}
+.gl h3{margin:0 0 var(--s1);font-size:var(--fs-m)}.daSub{margin:0 0 var(--s3);font-size:var(--fs-xs);color:var(--muted)}.daNone{margin:var(--s3) 0 0;font-size:var(--fs-s);color:var(--ink-2)}
+.daCols{display:flex;align-items:flex-end;gap:2px;margin-top:var(--s4)}.daCol{flex:1;max-width:64px;display:grid;justify-items:center;gap:4px;font-size:var(--fs-xs)}.daCol em{font-style:normal;font-weight:700}.daCol i{width:min(28px,80%);background:#9db9d8;border-radius:4px 4px 0 0}.daCol i.now{background:var(--acc)}.daCol span{color:var(--muted)}
 .daH{display:grid;gap:var(--s2)}.daH>div{display:grid;grid-template-columns:minmax(90px,34%) 1fr 34px 76px;align-items:center;gap:var(--s3);font-size:var(--fs-s);min-height:30px}.daH.mis>div{grid-template-columns:90px 1fr 56px}.daH.mis+.row{margin-top:var(--s4)}
-.daH i{position:relative;height:10px;border-radius:5px;background:rgb(255 255 255 / .08)}.daH u{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0}.daH s{position:absolute;top:-5px;width:2px;height:20px;margin-left:-1px;background:var(--ink)}.daH b{text-align:right;font-variant-numeric:tabular-nums}.daH small{color:#b9c2cc;font-size:var(--fs-xs)}
+.daH i{position:relative;height:10px;border-radius:5px;background:var(--raise-2)}.daH u{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0}.daH s{position:absolute;top:-5px;width:2px;height:20px;margin-left:-1px;background:var(--ink)}.daH b{text-align:right;font-variant-numeric:tabular-nums}.daH small{color:var(--muted);font-size:var(--fs-xs)}
 .daStack{display:flex;gap:2px;height:26px;margin:var(--s3) 0}.daStack i{border-radius:4px}.l1{background:var(--l1)}.l2{background:var(--l2)}.l3{background:var(--l3)}
 .daLeg{display:grid;gap:var(--s2);font-size:var(--fs-s)}.daLeg span{display:block}.daLeg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:var(--s2)}
-.daSeg{margin:var(--s2) 0 var(--s3)}.daScroll{overflow-x:auto}.daMat{min-width:max-content;border-collapse:separate;border-spacing:2px}.daMat th{font-size:var(--fs-xs);font-weight:600;max-width:110px;white-space:normal;vertical-align:bottom;text-align:center;border:0;padding:4px 8px}.daMat tr>th:first-child{text-align:left}.daMat th button{min-width:110px;justify-content:flex-start}.daMat td{border:0;border-radius:6px;text-align:center;min-width:64px;height:44px;background:color-mix(in srgb,var(--acc) calc(var(--q)*100%),rgb(255 255 255 / .05));font-weight:700;font-variant-numeric:tabular-nums}
+.daSeg{margin:var(--s2) 0 var(--s3)}.daScroll{overflow-x:auto}.daMat{min-width:max-content;border-collapse:separate;border-spacing:2px}.daMat th{font-size:var(--fs-xs);font-weight:600;max-width:110px;white-space:normal;vertical-align:bottom;text-align:center;border:0;padding:4px 8px}.daMat tr>th:first-child{text-align:left}.daMat th button{min-width:110px;justify-content:flex-start}.daMat td{border:0;border-radius:var(--r-ctl);text-align:center;min-width:64px;height:44px;background:color-mix(in srgb,var(--acc) calc(var(--q)*62%),var(--bg));font-weight:700;font-variant-numeric:tabular-nums}
 #data .daMat td{width:auto;text-align:center;padding:0 var(--s2)}#data .daMat tr>th{width:auto}
-.daNew{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-s)}.daNew li{padding-bottom:var(--s2);border-bottom:1px solid rgb(255 255 255 / .1)}.daNew span{color:#b9c2cc}
-.daLine{width:100%;height:auto;display:block}.daLine line{stroke:rgb(255 255 255 / .12)}.daLine polyline{fill:none;stroke:var(--acc);stroke-width:2}.daLine circle{fill:var(--acc);stroke:#1c222b;stroke-width:2}.daLine .hit{fill:transparent;stroke:none}.daLine text{fill:#b9c2cc;font-size:14px}
+#data .daMat th button{width:100%;border:0;background:none;padding:0 var(--s2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:4px}.daMat td{border-radius:0!important}
+/* navnene bliver stående, når tabellen rulles til siden */
+.daMat tr>th:first-child{position:sticky;left:0;z-index:1;max-width:none;background:var(--panel);border-radius:var(--r-ctl);padding:0}
+.daNew{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:var(--s2);font-size:var(--fs-s)}.daNew li{padding-bottom:var(--s2);border-bottom:1px solid var(--line)}.daNew span{color:var(--muted)}
+.daLine{width:100%;height:auto;display:block}.daLine line{stroke:var(--line)}.daLine polyline{fill:none;stroke:var(--acc);stroke-width:2}.daLine circle{fill:var(--acc);stroke:var(--panel);stroke-width:2}.daLine .hit{fill:transparent;stroke:none}.daLine text{fill:var(--muted);font-size:14px}
 .daBig{font-size:34px;font-weight:700;margin:var(--s2) 0}
 #data summary{cursor:pointer;font-weight:700;min-height:var(--hit);display:flex;align-items:center}#data details .row{margin-top:var(--s3)}#data textarea{width:100%;font:inherit;color:inherit;border:1px solid;border-radius:var(--r-ctl);padding:var(--s3);margin-top:var(--s2)}#data details select{width:auto}
-#dTip{position:fixed;z-index:9;padding:var(--s2) var(--s3);border-radius:10px;font-size:var(--fs-xs);max-width:260px;pointer-events:none;background:#232a33}
-.daSus{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s4);margin-bottom:var(--s4)}.daSus p{margin:0;flex:1 1 300px;font-size:var(--fs-s)}.daH .dim u{background:rgb(255 255 255 / .28)}
-#data [data-fk]{cursor:pointer;border-radius:8px;min-height:var(--hit)}#data .daLeg [data-fk]{display:flex;align-items:center;gap:4px}@media (hover:hover){#data [data-fk]:hover{background:rgb(255 255 255 / .07)}}#data .daH [data-fk]>span{text-decoration:underline;text-decoration-color:rgb(255 255 255 / .35);text-underline-offset:4px}.fRow{margin:var(--s3) 0}
+#dTip{position:fixed;z-index:9;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);font-size:var(--fs-xs);max-width:260px;pointer-events:none;background:var(--ink);color:#fff}
+.daSus{border-color:var(--mark-ink);border-left-width:1px;background:var(--mark);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);padding:var(--s4);margin-bottom:var(--s4)}.daSus p{margin:0;flex:1 1 300px;font-size:var(--fs-s)}.daH .dim u{background:var(--line-2)}
+#data [data-fk]{cursor:pointer;border-radius:8px;min-height:var(--hit)}#data .daLeg [data-fk]{display:flex;align-items:center;gap:4px}@media (hover:hover){#data [data-fk]:hover{background:var(--bg)}}#data .daH [data-fk]>span{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:4px}.fRow{margin:var(--s3) 0}
+.daStart{text-align:center;padding:var(--s6) var(--s5);margin-bottom:var(--s4)}.daStart b{font-size:var(--fs-l)}.daStart p{margin:var(--s1) 0 0;color:var(--ink-2)}
+.daTom :is(.daFil,.daKs,.daEm){display:none}
 .daFoot{margin-top:var(--s4)!important}
 @media (max-width:820px){.w5,.w7{grid-column:span 12}}
-@media (max-width:520px){nav button{padding:0 7px}.daFil .seg{display:flex;width:100%}.daFil .seg button{flex:1;padding:0 4px}.daFil select{max-width:none}.gl{padding:var(--s4)}.daKs{grid-template-columns:1fr 1fr;gap:var(--s3)}.daH>div{grid-template-columns:96px 1fr 28px;row-gap:0}.daH small{grid-column:2/-1}.daCol span{font-size:12px}}
+@media (max-width:520px){nav button{padding:0 7px}.daFil .seg{display:flex;width:100%}.daFil .seg button{flex:1;padding:0 4px}.daFil select{max-width:none}.gl{padding:var(--s4)}.daKs{grid-template-columns:1fr 1fr}.daH>div{grid-template-columns:96px 1fr 28px;row-gap:0}.daH small{grid-column:2/-1}.daCol span{white-space:nowrap}.daCols:has(.daCol:nth-child(7)) .daCol:nth-last-child(even) span{visibility:hidden}}
 .ov{margin-top:var(--s4)}
 .ovTs{display:flex;flex-wrap:wrap;gap:var(--s3) var(--s5)}
 .ovT{display:grid;gap:2px}.ovT b{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.ovT span{font-size:var(--fs-s);color:var(--muted)}
@@ -333,7 +356,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .sec label{display:block;font-size:var(--fs-s)}
 .sec .row{margin-top:var(--s1)}
 .sec a{text-decoration:none}
-.sec>.seg{justify-self:start}
+.sec>.seg,.sec>button{justify-self:start}
 .sec details summary{cursor:pointer;font-weight:700;font-size:var(--fs-l);min-height:var(--hit);display:flex;align-items:center;color:var(--ink)}
 .sec details summary{list-style:none;gap:var(--s3)}
 .sec details summary::-webkit-details-marker{display:none}
@@ -342,7 +365,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 .sec details[open] summary{margin-bottom:var(--s3)}
 .sec details>*+*{margin-top:var(--s3)}
 .sec details .seg{display:flex;width:max-content}
-.fpsTxt{font-size:17px;line-height:1.35;margin:var(--s2) 0}.fpsTxt[data-k=ok],.fpsTxt[data-k=warn]{font-weight:700}.fpsTxt[data-k=warn]{color:var(--acc)}
+.fpsTxt{font-size:17px;line-height:1.35;margin:var(--s2) 0}.fpsTxt[data-k=ok],.fpsTxt[data-k=warn]{font-weight:700}.fpsTxt[data-k=warn]{background:var(--mark);padding:2px 8px}
 .ends{display:flex;justify-content:space-between;font-size:var(--fs-s);color:var(--muted)}
 .help{font-size:var(--fs-s)}
 td.code .cv{display:inline-block;min-width:7.5em;font-size:var(--fs-m);font-weight:700;letter-spacing:.14em;font-variant-numeric:tabular-nums;vertical-align:middle}
@@ -383,6 +406,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 .modal video,.modal canvas{width:100%;height:100%;object-fit:contain;background:var(--stage);display:block}
 .plbox{min-height:0;position:relative}
 #plSave{text-decoration:none}
+#plDel{order:9;margin-left:auto}
 #plNav{display:flex;align-items:center;gap:var(--s1)}
 #plNav[hidden]{display:none}
 #plPos{min-width:56px;text-align:center;font-size:var(--fs-s);font-variant-numeric:tabular-nums}
@@ -411,15 +435,16 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 /* ---------- Fortryd-bjælke (slet med ét tryk) ---------- */
 .undoBar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + var(--s4));transform:translateX(-50%);z-index:41;display:flex;align-items:center;gap:var(--s4);
   max-width:calc(100% - 2 * var(--s3));padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:var(--r-box);overflow:hidden;
-  background:var(--raise-2);border:1px solid var(--line-2);box-shadow:var(--shadow);font-size:var(--fs-m);font-weight:700;animation:in var(--t)}
+  background:var(--ink);color:#fff;box-shadow:var(--shadow);font-size:var(--fs-m);font-weight:700;animation:in var(--t)}
 .undoBar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.undoBar button.acc{background:#fff;border-color:#fff;color:var(--ink)}
 .undoBar button{min-height:48px;padding:0 var(--s5);flex:none}
-.undoBar i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--acc);transform-origin:left}
+.undoBar i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--mark);transform-origin:left}
 @keyframes undoT{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 /* slettet kort: bliver stående (listen hopper ikke) med Fortryd */
 .clip{position:relative}
 .clip.gone>*:not(.goneOv){opacity:.25;pointer-events:none}
-.goneOv{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:var(--s3);background:rgb(20 24 28 / .55)}
+.goneOv{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:var(--s3);background:rgb(255 255 255 / .75)}
 .goneOv b{font-size:var(--fs-l)}
 /* massevalg */
 .grid.picking .clip{cursor:pointer}
@@ -429,14 +454,14 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 .clip.sel .chk::after{content:"";position:absolute;left:10px;top:4px;width:8px;height:15px;border:solid var(--acc-ink);border-width:0 3px 3px 0;transform:rotate(45deg)}
 .clip button.pick{position:absolute;left:0;top:0;width:60px;height:60px;min-height:0;padding:0;background:transparent;border:0;z-index:2}.clip .pick .chk{left:8px;top:8px;width:40px;height:40px}.clip.sel .pick .chk::after{left:13px;top:6px;width:10px;height:18px}
 .selBar{position:sticky;bottom:var(--s3);z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s5);padding:var(--s3);
-  background:var(--raise-2);border:1px solid var(--line-2);border-radius:var(--r-box);box-shadow:var(--shadow)}
+  background:var(--panel);border:1px solid var(--ink);border-radius:var(--r-box);box-shadow:var(--shadow)}
 .selBar b{flex:1 1 auto;font-size:var(--fs-m);white-space:nowrap}
 .selBar select{width:auto;min-width:150px;flex:0 1 220px}
 #plG{width:auto;min-width:160px;max-width:240px}
 /* ---------- Tildel ukendte ---------- */
 .asWrap{padding-bottom:88px}
 .asHead h2{flex:none}
-.asHead #asInfo{flex:1 1 200px;font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+#asInfo{margin:var(--s1) 0 0;font-size:var(--fs-s);font-variant-numeric:tabular-nums}.asHead h2{margin-right:auto}
 .asProg{height:4px;border-radius:2px;background:var(--line);margin:var(--s2) 0 var(--s3);overflow:hidden}
 .asProg i{display:block;height:100%;width:0;background:var(--ok);transition:width var(--t)}
 .asMain{display:grid;gap:var(--s4)}
@@ -446,7 +471,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 .asLoad{position:absolute;inset:auto 0 0 0;padding:var(--s2);text-align:center;font-size:var(--fs-s);font-weight:600;color:#fff;background:rgb(0 0 0 / .6)}
 #asTap{position:absolute;inset:0;touch-action:pan-y}
 .asNav{margin-top:var(--s2);flex-wrap:nowrap}
-.asNav>button{flex:1 1 0;padding:0 var(--s3)}
+.asNav>button{flex:1 1 0;padding:0 var(--s2);white-space:nowrap}.asNav #asUndo span{overflow:hidden;text-overflow:ellipsis}
 .asNav .seg{display:flex;flex:none}
 .asNav .seg button{padding:0 var(--s2);min-width:48px}
 .asAct{display:grid;grid-template-columns:1.3fr 1fr;gap:var(--s2)}
@@ -460,9 +485,10 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 button.asN{position:relative;min-height:64px;padding:var(--s2) var(--s3);display:grid;place-items:center;text-align:center}
 button.asN b{font-size:var(--fs-l);font-weight:800;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 button.asN span{position:absolute;right:6px;top:4px;font-size:var(--fs-xs);font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
-button.asN.on span{color:var(--bg)}
+button.asN.on span{color:#fff}
 button.asN.sugB{min-height:72px;border-color:var(--ink-2)}
-.asChips{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s2);min-height:44px}.asChips button{flex:0 1 auto}
+/* altid én linje, så navnene under den står stille fra klip til klip */
+.asChips{display:flex;gap:var(--s2);margin:0 0 var(--s2);height:48px;padding:2px;overflow-x:auto;scrollbar-width:none}.asChips button{flex:none}
 button.asN.team b{font-size:var(--fs-m)}
 @media (orientation:landscape) and (min-width:900px){
   .asMain{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}
@@ -476,53 +502,74 @@ button.asN.team b{font-size:var(--fs-m)}
   .asNav .seg button{min-width:44px;padding:0 var(--s1);font-size:var(--fs-xs)}
   .asAct{grid-template-columns:1fr 1fr}
   .asAct button{font-size:var(--fs-s)}
-  .asHead #asInfo{order:5;flex-basis:100%}
-  .asDay select{min-width:0;max-width:150px}
+  .asHead{flex-wrap:nowrap}.asHead h2{flex:none!important;font-size:var(--fs-l);padding-right:0}.asHead button{padding:0 var(--s3)}
+  .asDay{flex:0 1 auto}.asDay select{min-width:0;max-width:100%;padding-left:var(--s2);font-size:var(--fs-s)}
+  .asWrap .asRec{display:none!important} /* "Samme som forrige" viser det sidste navn, og Fortryd står ved siden af */
+  .asAct button{min-height:52px!important}
+  .asType{flex-wrap:nowrap;margin:var(--s2) 0}.asType select{flex:1 1 0;font-size:var(--fs-s)}.asType .seg{display:flex;flex:none}.asType .seg button{padding:0 10px}
+  .asMain{gap:var(--s2)}.asH{margin-top:var(--s2)}
 }
 #cmpScrub{flex:1;min-width:160px}
 #cmpOff{min-width:64px;text-align:center;font-size:var(--fs-l);font-variant-numeric:tabular-nums}
 .cmpbox{display:grid;grid-template-columns:1fr 1fr;gap:2px;min-height:0;background:var(--line)}
 .cmpbox.stack{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
 .cmpbox>div{position:relative;min-height:0;min-width:0;background:var(--stage)}
-.cmpbox span{position:absolute;left:var(--s2);top:var(--s2);max-width:calc(100% - 16px);padding:var(--s1) var(--s2);border-radius:6px;background:rgb(0 0 0 / .78);color:#fff;font-weight:700;font-size:var(--fs-s);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmpbox span{position:absolute;left:var(--s2);top:var(--s2);max-width:calc(100% - 16px);padding:var(--s1) var(--s2);border-radius:var(--r-ctl);background:rgb(0 0 0 / .78);color:#fff;font-weight:700;font-size:var(--fs-s);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #updBar{font-size:var(--fs-s)}
 
+/* Klip: én række pr. spring som i en protokol. Navnet er selv vælgeren */
+#clipsWrap .grid{display:block;border:1px solid var(--line);background:var(--panel)}
+#clipsWrap .clip,.colh{display:grid;grid-template-columns:148px minmax(0,1fr);border:0;border-bottom:1px solid var(--line);border-radius:0;align-items:center;overflow:visible}
+#clipsWrap .clip:last-child{border-bottom:0}
+#clipsWrap .clip .meta,.colh{grid-template-columns:220px 124px minmax(0,1fr) 76px auto;gap:var(--s4);align-items:center;align-content:center;padding:var(--s2) var(--s4)}
+.colh{grid-template-columns:148px 220px 124px minmax(0,1fr) 76px auto;font-size:var(--fs-xs);font-weight:600;color:var(--muted);padding-left:0!important}
+.clip .kl b{font-size:var(--fs-m);margin-right:var(--s1)}.clip .kl{font-size:var(--fs-s);color:var(--muted)}.clip .kl b{color:var(--ink)}
+.clip .typ,.clip .lan{font-size:var(--fs-s)}.clip .typ i{font-style:normal;color:var(--muted)}
+.clip .meta select{min-height:var(--hit);font-size:19px;font-weight:700;padding-left:var(--s3);padding-right:28px;background-position:right 10px center;text-overflow:ellipsis;border-color:var(--line)}
+.clip.unk .meta select{background-color:var(--mark);border-color:var(--mark)}
+.grid:not(.picking) .clip .who{display:none}
+#clipsWrap .clip.sel{outline:0;background:#dfe9f4}
+#clipsWrap .clip button.thumb svg.play{width:32px;height:32px;margin:-16px 0 0 -16px}
+#clipsWrap .goneOv{grid-auto-flow:column;align-items:center}
+@media (min-width:701px) and (max-width:1000px){#clipsWrap .clip .meta{grid-template-columns:176px 112px minmax(0,1fr) 56px auto;gap:var(--s3);padding:var(--s2) var(--s3)}.colh{grid-template-columns:148px 176px 112px minmax(0,1fr) 56px auto;gap:var(--s3)}}
+/* Mine spring: billedet er kortet, teksten står under */
+#mine .clip{background:none;border:0;border-radius:0}#mine .clip .thumb{border-radius:var(--r-ctl);overflow:hidden}#mine .clip .meta{display:flex;flex-wrap:wrap;gap:0 var(--s2);align-items:baseline;padding:var(--s2) 0}#mine .clip .meta b{font-size:var(--fs-m)}#mine .clip.sel .thumb{outline:4px solid var(--acc)}#mine .clip.sel{outline:0}
+@media (max-width:900px){.status .long{display:none}}
 /* ---------- smal skærm (telefon, iPad i delt visning) ---------- */
 @media (max-width:700px){
   :root{--fs-xl:24px;--fs-xxl:28px}
   header{flex-wrap:wrap;gap:0 var(--s2);padding:var(--s2) var(--s3) 0;min-height:0}
   .logo{font-size:var(--fs-m);margin:0}
-  .logo::before{height:18px;width:5px}
   nav{order:3;flex:1 1 100%;gap:0;margin:0 calc(-1 * var(--s2))}
   nav button{flex:1 1 auto;min-height:var(--hit);padding:0 var(--s2);font-size:var(--fs-s)}
   nav button.on::after{left:var(--s2);right:var(--s2)}
   .status{font-size:var(--fs-xs)}
   .status .long{display:none}
   .bar{gap:var(--s2);padding:var(--s2) var(--s3) var(--s3)}
-  .bar .grow,.bar label,#toDelay{display:none}
-  .scrubg{gap:var(--s2)}
-  #scrubTxt{min-width:64px;font-size:var(--fs-m)}
-  .bar>.grp:nth-of-type(2){flex:1 1 100%}
-  .bar>.grp:nth-of-type(2)>*{flex:1 1 0}
-  /* fire knapper (Klip, Holdomgang, Indtjekning, opstilling) er for meget til én linje: 2 × 2 */
-  .bar>.grp:nth-of-type(2){display:grid;grid-template-columns:1fr 1fr}
-  #presetSel{min-width:0}
-  #layoutSeg{flex:none}
-  .bar>.grp:nth-of-type(4){margin-left:auto}
+  .bar label,#toDelay,#holdBtn small{display:none}
+  /* fire rækker; det, der bruges mest, ligger nederst ved tommelfingeren */
+  .bar .play{display:contents}
+  #scrub{order:1;flex:1 1 60%}
+  #scrubTxt{order:1;min-width:64px;font-size:var(--fs-m)}
+  .bar .rec{order:2;flex:1 1 100%}
+  .bar .rec button{flex:none;padding:0 var(--s3)}
+  #presetSel{min-width:0;flex:1}
+  .rec:has(#holdBtn.rec) #presetSel{display:none}.bar .rec #holdBtn.rec{flex:1}
+  #layoutSeg{order:3;flex:none}
+  .bar .dly{order:3;margin-left:auto}
   #delayIn{width:64px}
-  .bar>.grp:nth-of-type(5){flex:1 1 100%}
-  .bar>.grp:nth-of-type(5)>button{flex:1 1 0;padding:0 var(--s2)}
-  #pause{min-width:0}
-  #back5,#fwd5{white-space:nowrap;gap:4px}
-  .mob{display:inline-flex}
-  .fsTxt{display:none}
-  .bar>.grp:nth-of-type(5)>#fsBtn{flex:0 0 var(--hit)}
+  #back5,#fwd5,#pause{order:4;flex:1 1 0;min-width:0;padding:0 var(--s1);white-space:nowrap}
+  #back5,#fwd5{gap:4px;flex:0 1 68px}
+  .bar .vis{order:4;margin:0}
+  .bar .grp.more{order:5}
   .bar .grp.more{display:none}
   .bar.open .grp.more{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%;padding-top:var(--s2);border-top:1px solid var(--line)}
   .bar.open .grp.more .meter{display:none}
   .startbox{padding:var(--s3)}
   .startbox .card{padding:var(--s5)}
   .toast{top:calc(env(safe-area-inset-top) + 88px);left:var(--s3);max-width:none;font-size:var(--fs-m)}
+  body:has(#live:not([hidden])) .toast{left:auto;max-width:calc(100% - 24px)}
+  body:is(.calm,.fs) .pvT{font-size:26px}body:is(.calm,.fs) .pvT.lg{font-size:32px}#stBadge{font-size:20px}
   body:has(#holdBtn.rec):has(#live:not([hidden])) .toast{top:calc(env(safe-area-inset-top) + 132px)}
   .zonehelp{bottom:var(--s2);width:calc(100% - 16px);padding:var(--s3)}
   .zonehelp #zoneTxt{font-size:var(--fs-xs)}
@@ -530,9 +577,15 @@ button.asN.team b{font-size:var(--fs-m)}
   .zonehelp #zoneDel{margin-right:0}
   .zonehelp>button{flex:1 1 auto}
   .wrap{padding:var(--s4) var(--s3) var(--s5)}
-  .row h2{flex-basis:100%!important}
+  .row h2{flex-basis:100%}
+  .rowT h2{flex:1 1 40%}.rowT .br{display:block}#lockBtn,#mineOut{order:0}
+  .selBar{gap:var(--s2)}.selBar select{flex:1 1 110px;min-width:0}
   .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s3)}
-  .clip .meta{padding:var(--s2) var(--s3) var(--s3)}
+  .colh{display:none}
+  #clipsWrap .clip{grid-template-columns:128px minmax(0,1fr);align-items:start}
+  #clipsWrap .clip .meta{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s2);padding:var(--s2)}
+  #clipsWrap .clip .meta select,#clipsWrap .clip .who{flex:1 1 100%}#clipsWrap .clip .who.unk{flex:none;margin-right:40%}
+  .clip .kl{flex:1 1 100%}.clip .typ{flex:1}.clip .kl,.clip .typ,.clip .lan{line-height:1.25}
   .sec{padding:var(--s4)}
   td.code button{min-width:0;padding:0 var(--s2)}
   td.code .cv{min-width:6.5em;letter-spacing:.06em}
@@ -548,11 +601,25 @@ button.asN.team b{font-size:var(--fs-m)}
   td:nth-child(4) button{padding:0 var(--s2)}
   .modal .top,.modal .ctl{padding:var(--s2) var(--s3)}
   .modal .top b{font-size:var(--fs-m)}
+  /* afspilleren: faste rækker uden løse knapper, så videoen får pladsen */
+  .modal .seg{display:flex}
+  #plTime{min-width:76px}#plPos{min-width:48px}
+  #plSpeed{flex:1 1 130px}#plSpeed button{flex:1;padding:0 var(--s1)}
+  #plG{flex:1 1 130px;min-width:0;max-width:none}
+  #plDel{order:0;margin:0;width:var(--hit);padding:0}#plDel span{display:none}
+  #plMoreBtn{padding:0 var(--s3)}
+  #plMore>*{flex:1 1 40%}#plMore a button{width:100%}
+  #juBar select{flex:1 1 0;max-width:none}#juLand button{padding:0 10px}#juN{flex:1 1 100%}
+  #player.maOn #juBar{display:none}
+  #maOut{order:-1;flex:1 1 100%}#maBar{gap:var(--s2) 6px}#maBar .seg button{min-width:40px;padding:0}#maBar>button{flex:1 1 auto;padding:0 6px}#maClr:disabled{display:none}
+  #cmp .ctl button span{display:none}#cmpScrub{order:-1;flex:1 1 100%}#cmp #cmpPlay,#cmp #cmpSlow{flex:1}
 }
 #clMoreRow{margin-top:var(--s2)}
 /* liggende telefon: billede til venstre, knapper til højre */
 @media (orientation:landscape) and (max-height:500px){
   #live:has(#startBox[hidden]){grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) 366px}
+  body:is(.calm,.fs) #live:has(#startBox[hidden]){grid-template-columns:minmax(0,1fr)}
+  .zonehelp{max-height:100%;bottom:0;overflow:auto}#player:has(#plTools:not([hidden])) #plMain{display:none}
   #live .bar{overflow-y:auto;border-top:0;border-left:1px solid var(--line);align-content:flex-start}
   #live .bar>*{flex-wrap:wrap;min-width:0;max-width:100%}#live .bar button{flex:0 0 auto}#live .bar button small,#live .bar .lbl{display:none}
   .asMain{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4);align-items:start}
@@ -564,18 +631,19 @@ button.asN.team b{font-size:var(--fs-m)}
 .modal.ci{grid-template-rows:auto minmax(0,1fr);background:var(--bg)}
 .ciBody{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s3);padding:var(--s3);min-height:0}
 .ciMain{overflow:auto;display:grid;align-content:start;gap:14px;min-height:0}
-.modal #ciCam{width:auto;height:auto;max-width:100%;max-height:32vh;justify-self:center;border-radius:12px}
+.modal #ciCam{width:auto;height:auto;max-width:100%;max-height:32vh;justify-self:center;border-radius:var(--r-ctl)}
 .ciMsg{font-size:34px;font-weight:800;text-align:center;line-height:1.2}
 .ciMsg small{display:block;font-size:17px;font-weight:500;color:var(--muted);margin-top:6px}
 .ciMsg.ok{color:var(--ok);font-size:48px}.ciMsg.bad{color:var(--bad)}
 .ciNames{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .ciNames button{min-height:76px;font-size:22px;font-weight:700;display:grid;gap:2px;align-content:center}
-.ciNames button small{font-size:13px;font-weight:500;color:var(--muted)}
+
+.ciNames button small{font-size:14px;font-weight:500;color:var(--muted)}
 .ciNames button.on{border-color:var(--acc)}
-.ciList{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:0}
+.ciList{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-ctl);padding:12px;min-height:0}
 .ciList h3{margin:0 0 8px;font-size:17px}
 .ciRow{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}.ciRow span{flex:1}
-@media (max-width:700px){.ciBody{grid-template-columns:1fr;grid-template-rows:auto auto}.ciMsg{font-size:26px}}
+@media (max-width:700px){.modal.ci .top b{flex:1 1 100%}.ciBody{grid-template-columns:1fr;grid-template-rows:auto auto}.ciMsg{font-size:26px}}
 </style>
 </head>
 <body>
@@ -630,11 +698,15 @@ button.asN.team b{font-size:var(--fs-m)}
       </div>
     </div>
     <div class="bar" id="bar">
-      <div class="grp scrubg">
+      <div class="grp play">
+        <button id="back5" aria-label="5 sekunder tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>5 s</button>
+        <button id="pause">Pause alle</button>
+        <button id="fwd5" aria-label="5 sekunder frem">5 s<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
         <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Spol i det valgte billede">
         <span id="scrubTxt">Live</span>
+        <button id="toDelay" class="ghost">Nulstil alle</button>
       </div>
-      <div class="grp">
+      <div class="grp rec">
         <button id="clipBtn" aria-pressed="true">Klip: til</button>
         <button id="holdBtn" aria-pressed="false">Holdomgang<small>hele holdet i ét klip</small></button>
         <select id="presetSel" aria-label="Opstilling: hvilket redskab tæller som spring" ></select>
@@ -642,29 +714,24 @@ button.asN.team b{font-size:var(--fs-m)}
       <div class="grp seg" id="layoutSeg" role="group" aria-label="Antal billeder">
         <button data-n="1" aria-label="Ét billede">1</button><button data-n="2" aria-label="To billeder">2</button><button data-n="4" aria-label="Fire billeder">4</button>
       </div>
-      <div class="grp">
+      <div class="grp dly">
         <label for="delayIn" id="delayLbl">Forsinkelse<small>sek. efter springet</small></label>
         <button id="dMinus" aria-label="Et sekund mindre">−</button>
         <input id="delayIn" type="number" min="0" max="90" inputmode="numeric" value="30">
         <button id="dPlus" aria-label="Et sekund mere">+</button>
       </div>
-      <div class="grp">
-        <button id="back5" aria-label="5 sekunder tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>5 s</button>
-        <button id="pause">Pause alle</button>
-        <button id="fwd5" aria-label="5 sekunder frem">5 s<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
-        <button id="toDelay" class="ghost">Nulstil alle</button>
-        <button id="fsBtn" class="ghost" aria-label="Fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="fsTxt">Fuld skærm</span></button>
+      <div class="grp vis">
+        <button id="fsBtn" class="ghost" aria-label="Fuld skærm" title="Fuld skærm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <button id="moreBtn" class="ghost" aria-expanded="false">Mere</button>
       </div>
-      <div class="grow"></div>
       <div class="grp more">
         <button id="ciBtn">Indtjekning</button>
-        <label>Bevægelse<small>i felterne nu</small></label><div class="meter" aria-hidden="true"><i id="meter"></i></div>
         <button id="flipBtn" class="ghost">Spejlvend</button>
         <button id="fillBtn" class="ghost" aria-pressed="false">Udfyld skærm<small>ingen sorte kanter</small></button>
         <button id="camSwitch" class="ghost">Skift kamera</button>
         <button id="zoneBtn" class="ghost">Indstil felter</button>
         <button id="detBtn" class="ghost" aria-pressed="false">Vis genkendelse<small>hvad kameraet ser</small></button>
+        <label>Bevægelse<small>i felterne nu</small></label><div class="meter" aria-hidden="true"><i id="meter"></i></div>
       </div>
     </div>
   </section>
@@ -703,12 +770,12 @@ button.asN.team b{font-size:var(--fs-m)}
     <span id="plTime" class="muted">0,0 / 0,0 s</span>
     <button id="maBtn" aria-pressed="false">Mål</button>
   </div>
-  <div class="ctl">
+  <div class="ctl" id="plMain">
     <div id="plNav" hidden><button id="plPrevClip" aria-label="Forrige klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span id="plPos" class="muted"></span><button id="plNextClip" aria-label="Næste klip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="seg" id="plSpeed" role="group" aria-label="Hastighed"><button data-r="0.25" aria-pressed="false">0,25×</button><button data-r="0.5" aria-pressed="false">0,5×</button><button data-r="1" class="on" aria-pressed="true">1×</button></div>
     <button id="plSlow" hidden>Slowmotion</button>
     <select id="plG" aria-label="Gymnast" hidden></select>
-    <button id="plDel" class="bad" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Slet klip</button>
+    <button id="plDel" class="bad" aria-label="Slet klip" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Slet klip</span></button>
     <button id="plMoreBtn" class="ghost" aria-expanded="false">Mere</button>
   </div>
   <div class="ctl" id="plMore" hidden>
@@ -763,8 +830,8 @@ button.asN.team b{font-size:var(--fs-m)}
   <div class="ctl">
     <button id="cmpPlay" class="acc">Afspil</button>
     <button id="cmpSlow">Slowmotion</button>
-    <button id="cmpBack" aria-label="Et billede tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Billede</button>
-    <button id="cmpFwd" aria-label="Et billede frem">Billede<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button id="cmpBack" aria-label="Et billede tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Billede</span></button>
+    <button id="cmpFwd" aria-label="Et billede frem"><span>Billede</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <input id="cmpScrub" type="range" min="0" max="1000" value="0" aria-label="Tidslinje">
   </div>
   <div class="ctl">
