@@ -320,6 +320,7 @@ button.asN.her{border-color:var(--ink-2)}button.asN.sugB.acc span{color:var(--ac
 #recTxt .warn{margin-left:6px}#recTxt .warn:empty{display:none}.status .long{margin-left:4px}
 #plErr{color:#fff!important;position:absolute;inset:0;margin:auto;height:max-content;max-width:30ch;text-align:center;z-index:3}
 #juBar select{flex:1 1 180px;max-width:320px}
+.juFo{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.juFo[hidden]{display:none}
 .asType{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}.asType select{flex:1 1 180px}
 /* ---------- Analyse: samme hvide flader som resten ---------- */
 #data{--l1:var(--ok);--l3:var(--bad)}
@@ -847,7 +848,7 @@ mark,.warn{border-radius:5px}
   <div class="ctl" id="juBar" hidden>
     <select id="juType" aria-label="Springtype"></select>
     <div class="seg" id="juLand" role="group" aria-label="Landing"><button data-l="1">Stået</button><button data-l="2">Skridt</button><button data-l="3">Fald</button></div>
-    <span id="juN" class="muted"></span><button id="juBid" hidden></button>
+    <span id="juN" class="muted"></span><button id="juBid" hidden></button><span id="juFo" class="juFo" hidden></span>
   </div>
   <div class="ctl" id="maBar" hidden>
     <div class="seg" role="group" aria-label="Billede for billede"><button id="maBack" aria-label="Et billede tilbage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="maFwd" aria-label="Et billede frem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -905,6 +906,7 @@ mark,.warn{border-radius:5px}
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
 <script src="felt.js?v=20261222080000"></script>
+<script src="spring.js?v=20261222080000"></script>
 <script src="app.js?v=20261222080000"></script>
 </body>
 </html>
