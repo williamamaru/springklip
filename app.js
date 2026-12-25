@@ -3206,12 +3206,12 @@ function asSkeleton() {
       </div>
     </div></div>`;
   const v = $('asV');
-  ['loadeddata', 'playing'].forEach((e) => v.addEventListener(e, () => { $('asLoad').hidden = true; }));
+  ['loadeddata', 'playing'].forEach((e) => v.addEventListener(e, () => { const l = $('asLoad'); if (l) l.hidden = true; }));
   v.addEventListener('error', () => {
     if (!v.getAttribute('src')) return;
     const c = asQ?.q[asQ.i];
     if (c && v.dataset.retry !== c.id) { v.dataset.retry = c.id; asRetry(c); return; }
-    $('asLoad').textContent = 'Klippet kan ikke afspilles'; $('asLoad').hidden = false;
+    const l = $('asLoad'); if (l) { l.textContent = 'Klippet kan ikke afspilles'; l.hidden = false; }
   });
   $('asDone').onclick = () => { renderClips(); };
   $('asType').onchange = (e) => { asTouched(); asType = asT = e.target.value; asWarn(); asChips(); };
