@@ -42,7 +42,7 @@ function sanitizeS() {
   const okRect = (z) => z && typeof z === 'object' && ['x0', 'y0', 'x1', 'y1'].every((k) => fin(z[k]));
   const okLane = (z) => z && z.type === 'lane' && Array.isArray(z.pts) && z.pts.length === 4 && z.pts.every((q) => q && fin(q.x) && fin(q.y));
   if (!okRect(S.zone)) S.zone = DEF.zone;
-  if (Array.isArray(S.presets)) S.presets = S.presets.filter((p) => p && typeof p === 'object').map((p, i) => ({ ...p, name: typeof p.name === 'string' && p.name ? p.name : `Opstilling ${i + 1}`, zones: Array.isArray(p.zones) ? p.zones.filter((z) => okLane(z) || (z?.type !== 'lane' && okRect(z))).slice(0, 4) : [] }));
+  if (Array.isArray(S.presets)) S.presets = S.presets.filter((p) => p && typeof p === 'object').map((p, i) => ({ ...p, name: typeof p.name === 'string' && p.name ? p.name : `Opstilling ${i + 1}`, zones: Array.isArray(p.zones) ? p.zones.filter((z) => okLane(z) || (z?.type !== 'lane' && okRect(z))).slice(0, 4).map((z) => { if (z.f && !(['air', 'lane'].includes(z.f.slags) && Array.isArray(z.f.S) && z.f.S.length && z.f.S.every((q) => q && typeof q === 'object'))) { const { f, ...o } = z; return o; } return z; }) : [] }));
   if (!(fin(S.delay) && S.delay >= 0 && S.delay <= 90)) delete S.delay;
   if (Array.isArray(S.delays)) S.delays = S.delays.slice(0, 4).map((d, i) => (fin(d) ? Math.max(0, Math.min(90, Math.round(d))) : DEF.delays[i]));
   if (![1, 2, 4].includes(S.views)) S.views = DEF.views;
@@ -1148,6 +1148,9 @@ function toNorm(e) {
 }
 
 // ---------- Springgenkendelse ----------
+// En fejl i felt.js må aldrig stoppe optagelsen: feltet falder tilbage til den almindelige genkendelse, og træneren får besked
+function feltFejl(e) { console.warn('felt', e); preset().zones.forEach((z) => { if (z.f) z.f.til = false; }); toast('Feltet virker ikke som det skal. Sæt det op igen med Opsæt felt.'); }
+let feltLuk = null; // lukker panelet Opsæt felt; sættes, når det er bygget
 const felt = window.Felt ? new window.Felt.Motor() : null; // felt.js: felter lært af prøvespring
 let prevMot = null, motAbove = 0, active = null, lastAbove = 0, camCalmUntil = 0;
 // Person tæt på kameraet (går forbi iPad'en, bærer noget): én stor klat bevægelse, der rører billedets kant
@@ -1195,7 +1198,7 @@ function motion(t) {
   for (let k = 0; k < g.length; k++) if (Math.abs(g[k] - prevMot[k]) > 26) { diff[k] = 1; allCh++; }
   prevMot = g;
   const near = nearCheck(t, g, diff);
-  if (felt) felt.billede(t, g, allCh / g.length > 0.45);
+  if (felt) try { felt.billede(t, g, allCh / g.length > 0.45); } catch (e) { feltFejl(e); }
   // højeste andel bevægelse i et af felterne (hvert felt måles for sig, så et lille felt ikke drukner)
   let frac = 0, inCh = 0, inN = 0;
   for (const z of preset().zones) {
@@ -1236,7 +1239,7 @@ function motion(t) {
   laneStep(t, diff, passing);
   if (felt) preset().zones.forEach((z, k, l) => { // felter lært af prøvespring: kun bevægelse, der følger prøvespringets bane, tæller
     if (!felt.egen(z)) return;
-    const r = felt.trin(z, t, diff, S.sens, passing);
+    let r = null; try { r = felt.trin(z, t, diff, S.sens, passing); } catch (e) { feltFejl(e); }
     if (r) { lastMove = now(); newSpring(r.a, r.b, { key: 'felt' + k, d: l.length > 1 ? `${preset().name} · ${z.navn || k + 1}` : preset().name, near: z.type === 'lane' ? { x: (z.pts[2].x + z.pts[3].x) / 2, y: (z.pts[2].y + z.pts[3].y) / 2 } : null }); detFlash(z); }
   });
   if (passing) { active = null; motAbove = 0; return; }
@@ -1400,7 +1403,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261222080000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261225040000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -2629,6 +2632,7 @@ function show(v) {
   if (v !== 'clips' && v !== 'setup' && v !== 'data' && trainerOk) lockTrainer(); // forlader trænerpanelet: lås det
   for (const b of $('tabs').children) { b.classList.toggle('on', b.dataset.v === v); if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   for (const id of ['live', 'clips', 'data', 'mine', 'setup']) $(id).hidden = id !== v;
+  if (v !== 'live' && feltLuk) feltLuk(); // ellers kunne panelet bruges bagefter uden trænerkode
   if (v !== 'clips') { selMode = false; selIds.clear(); }
   if (v === 'clips' && !keepTrainer) renderClips();
   keepTrainer = false;
@@ -2829,14 +2833,11 @@ async function thumbsFor(ids) {
     kcTx('t', 'readwrite', (st) => data.forEach((r) => st.put({ id: r.id, thumb: r.thumb || '' })));
   }
 }
-let sgCol = true; // har skyen kolonnerne til forslag?
 async function allClips() {
   const local = await listClips();
   if (!cloudTrainer) return local;
   // uden miniaturer (ca. 32 kB pr. klip): listen hentes mange gange i løbet af en træning. Miniaturer hentes kun for klip, vi ikke har set.
-  let data = null, error = true;
-  if (S.baand && sgCol) { ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag, sg, sgn').order('at', { ascending: false }).limit(500))); if (error && !netMsg(error)) sgCol = false; }
-  if (error) ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500)));
+  let { data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500)); // forslag fra bånd bliver på enheden, til de er godkendt
   // mangler kolonnen tag i skyen (ikke migreret endnu), hentes som før uden
   if (error && !netMsg(error)) ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d').order('at', { ascending: false }).limit(500)));
   if (error) return local;
@@ -3200,6 +3201,12 @@ let asQ = null; // { all, trains, sel, q: klip i rækkefølge (ældste først), 
 let asTouch = null; // klippet, hvor træneren selv har valgt springtype eller landing
 const asTouched = (k) => { const id = asQ?.q[asQ.i]?.id ?? null; if (asTouch !== id) asTK = {}; asTouch = id; asTK[k] = 1; }; // k: 't' eller 'l'
 let asTK = {};
+const asNo = new Map(); // klip-id → { t, l }: forslag, træneren har rettet eller slået fra. De kommer ikke igen, når klippet vises på ny
+function asForget() { // kaldes, før et andet klip vises
+  const id = asShow.id; if (id && asTouch === id && asF) { const n = asNo.get(id) || {}; if (asTK.t && asT !== asF.t) n.t = 1; if (asTK.l && asLandV !== asF.l) n.l = 1; asNo.set(id, n); }
+  asTouch = null; asTK = {};
+}
+function asFoOf(c) { const f = foOf(c), n = asNo.get(c.id); return f && n ? { ...f, t: n.t ? '' : f.t, l: n.l ? 0 : f.l } : f; }
 let asF = null; // appens forslag til det viste klip
 let asT = '', asLast = null; // asT: typen for det viste klip, asLast: det klip, der sidst fik navn (kvittering)
 let asType = '', asLandV = 0; // springtypen bliver stående (holdet springer ofte det samme), landingen gælder ét klip
@@ -3249,7 +3256,7 @@ async function renderAssign(skip, focusId) {
   if (clipsF.day == null) clipsF.day = trainSel(trains);
   const sel = clipsF.day;
   const q = all.filter((c) => !c.g && (sel === 'all' || dayNum(c.at) === sel)).reverse(); // ældste først
-  asQ = { all, trains, sel, q, i: 0, hist: [] }; asLast = null; asShow.id = null;
+  asQ = { all, trains, sel, q, i: 0, hist: [] }; asLast = null; asForget(); asShow.id = null;
   let i = Math.max(0, skip || 0);
   if (focusId) { const k = q.findIndex((x) => x.id === focusId); if (k >= 0) i = k; }
   w.innerHTML = '';
@@ -3417,13 +3424,14 @@ async function asShow(i) {
   if (Q.i !== i) $('clips').scrollTop = 0; // nyt klip: forslagene står altid samme sted
   Q.i = i;
   const c = Q.q[i];
+  if (asShow.id !== c.id) asForget();
   if (w.querySelector('.asWrap').dataset.id !== c.id) { asLandV = jumps[c.id]?.l || 0; asLandUpd(); }
   w.querySelector('.asWrap').dataset.id = c.id; // hvilket klip der vises (til test og fejlsøgning)
   const vis = Q.q.filter((x) => !asGone(x)), pos = vis.indexOf(c) + 1, left = vis.filter((x) => !x.g).length;
   $('asInfo').textContent = `${Q.sel === 'all' ? fmtTime(c.at) : 'kl. ' + clockOf(c.at)}, ${pos} af ${vis.length}, ${left} uden navn${c.tag ? ', Skilt ' + c.tag : ''}${c.d ? ', ' + c.d : ''}${jumps[c.id]?.n ? `, Appens bud: ${bidTxt(jumps[c.id])}` : jumps[c.id]?.e === 2 ? ', Måske ikke et spring' : ''}`;
   // den faste springtype følger kun med, når den passer med appens tal, og aldrig til klip uden fundet spring
   const J = jumps[c.id] && !jumps[c.id].x ? jumps[c.id] : {};
-  if (asShow.id !== c.id) { asShow.id = c.id; asF = foOf(c); if (asF?.l && !J.l) { asLandV = asF.l; asLandUpd(); } asT = J.t || asF?.t || (J.e === 2 || (J.n && typeN(asType) && typeN(asType) !== J.n) ? '' : asType); }
+  if (asShow.id !== c.id) { asShow.id = c.id; asF = asFoOf(c); if (asF?.l && !J.l) { asLandV = asF.l; asLandUpd(); } asT = J.t || asF?.t || (J.e === 2 || (J.n && typeN(asType) && typeN(asType) !== J.n) ? '' : asType); }
   $('asType').innerHTML = typeOpts(asT, 'Springtype …', J.n); asWarn(); asChips(); asFoUpd(); asReceipt();
   $('asProgI').style.width = `${vis.length ? Math.round(((vis.length - left) / vis.length) * 100) : 100}%`;
   $('asPrev').disabled = asPrevAny(i) < 0;
@@ -3509,7 +3517,7 @@ function asUndo() {
   while (Q.hist.length && Q.hist[Q.hist.length - 1].t === 'del' && !undoStack.includes(Q.hist[Q.hist.length - 1].o)) Q.hist.pop();
   const h = Q.hist[Q.hist.length - 1];
   if (!h) { asUndoLbl(); return; }
-  asLast = null; asShow.id = null;
+  asLast = null; asForget(); asShow.id = null;
   if (h.t === 'del') { undoEntry(h.o); return; } // onUndo viser klippet igen
   Q.hist.pop();
   h.c.g = h.g0; if (jumps[h.c.id] && !jumps[h.c.id].x) juSet(h.c, h.j0); asSave(h.c.id, h.g0);
@@ -3953,7 +3961,6 @@ async function cloudUpload(c) {
     let ins = await sb.from('clips').upsert({ ...row, tag: cur.tag ?? null });
     if (ins.error) ins = await sb.from('clips').upsert(row); // skyen kender (endnu) ikke kolonnen tag
     if (ins.error) return false;
-    if (S.baand && cur.sg) await sb.from('clips').update({ sg: cur.sg, sgn: cur.sgn }).eq('id', c.id); // fejler stille, til skyen har kolonnerne (se rapport/genkend/baand.sql)
     cur = await getClip(c.id);
     if (!cur) { await cloudDel(c.id, path).catch(() => delQAdd([c.id], path)); return false; }
     let sent = row.g;
@@ -4126,7 +4133,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261222080000';
+const APP_VERSION = '20261225040000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4466,7 +4473,7 @@ let flW = null, flN = 0; const flJobs = new Map();
 function flRun(k, G, T) {
   return new Promise((res, rej) => {
     if (!flW) {
-      const w = flW = new Worker('flight.js?v=20261222080000');
+      const w = flW = new Worker('flight.js?v=20261225040000');
       w.onmessage = (e) => { const j = flJobs.get(e.data.id); if (!j) return; flJobs.delete(e.data.id); clearTimeout(j.t); if (e.data.err) j.rej(new Error(e.data.err)); else j.res(e.data.r); };
       w.onerror = () => { w.terminate(); if (flW === w) flW = null; [...flJobs.values()].forEach((j) => { clearTimeout(j.t); j.rej(new Error('beregningen gik i stå')); }); flJobs.clear(); };
     }
@@ -4958,8 +4965,18 @@ juLoad(); juNoRead(); addEventListener('storage', (e) => { if (e.key === JU_NO) 
 const feltUI = felt && window.Felt.start({ stage: $('stage'), knap: $('feltBtn'), cam, S, preset, motor: felt, toast, laas: trainerGate, plads: (w, h) => fitRect(w, h), spejl: () => S.facing === 'user', koerer: () => running && !ci.open && !ci.front, optaget: () => zoneMode,
   live: (on) => { zoneMode = on; zoneEdit = on ? [] : null; lanePts = []; if (on) { $('zoneHelp').hidden = true; wake(); } }, tegnSelv: openZoneEdit,
   gem: () => { save(); syncPresetUI(); active = null; setRec(); }, klar: (p) => toast(`${p.name}: feltet er i brug`) });
+if (feltUI) feltLuk = () => { if (feltUI.tilstand().aaben) feltUI.luk(); };
 if (feltUI) $('feltBtn').onclick = () => (running ? trainerGate(() => feltUI.aabn()) : feltUI.aabn()); else $('feltBtn').hidden = true;
 
 // til test (findes ikke på den udgivne side)
+// Glasset koster grafikkraft: hakker rulningen (under ca. 35 billeder/s to gange), slås det fra, til siden genindlæses
+{
+  let on = 0, bad = 0;
+  document.addEventListener('scroll', (e) => {
+    if (on || bad > 1 || !e.target.classList?.contains('view')) return;
+    on = 1; const t = []; const step = (x) => { t.push(x); if (t.length < 30) requestAnimationFrame(step); else { const d = median(t.slice(1).map((v, i) => v - t[i])); on = 0; if (d > 28 && !running && ++bad > 1) document.documentElement.classList.add('noglas'); } };
+    requestAnimationFrame(step);
+  }, { capture: true, passive: true });
+}
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__springklip = { felt, feltUI, bd: { hist: bdHist, recent: bdRecent, judge: bdJudge, score: bdScore, low: binLow, g: bdG }, tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fo: { all: () => fo, put: foPut, of: foOf }, fl: { spring: flSpring, read: flRead, find: flFind, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }

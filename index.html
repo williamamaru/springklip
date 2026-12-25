@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Springklip</title>
-<script src="tema.js"></script>
+<script src="tema.js?v=20261225040000"></script>
 <style>
 /* Springklip: designsystem "Halgulvet".
    Et lyst halgulv med tumblebane og opstregning ligger bag alle sider; paneler er matteret glas ovenpå.
@@ -56,7 +56,7 @@
   --ink:#f1f5f9;--ink-2:#d3dde6;--muted:#a3b5c6;
   --acc:#86bdff;--acc-hi:#a9d0ff;--acc-ink:#0b1826;
   --mark:#f0d264;--mark-ink:#13212e;
-  --rec:#e0473c;--ok:#62cf98;--bad:#ff9a90;
+  --rec:#cf362c;--ok:#62cf98;--bad:#ff9a90;
   --stage:#050a10;--shadow:0 4px 18px rgb(0 0 0 / .55);
   --sel:#21405f;--bar:#4d7eb0;--l2:#6ea3da;--tip:#f1f5f9;--tip-ink:#13212e;
   --floor:url(icons/gulv-moerk.svg);--veil:rgb(13 26 39 / .45);--top:#0f2f55;--top-ink:#ffffff;--top-mut:#b4cbe4;
@@ -573,7 +573,7 @@ button.asN.team b{font-size:var(--fs-m)}
   .bar .play{display:contents}
   #scrub{order:1;flex:1 1 60%}
   #scrubTxt{order:1;min-width:64px;font-size:var(--fs-m)}
-  .bar .rec{order:2;flex:1 1 100%}
+  .bar .grp.rec{order:2;flex:1 1 100%}
   .bar .rec button{flex:none;padding:0 var(--s3)}
   #presetSel{min-width:0;flex:1}
   .rec:has(#holdBtn.rec) #presetSel{display:none}.bar .rec #holdBtn.rec{flex:1}
@@ -680,7 +680,7 @@ nav button:focus-visible{outline-color:var(--top-ink);outline-offset:-3px}
 .startbox{background:var(--floor) center/cover no-repeat,var(--bg)}
 .gl,.sec,.startbox .card,.empty,.trains button,.asRec{background:var(--glass);border-color:var(--glass-line);box-shadow:var(--lift)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .gl,.sec,.startbox .card,.empty,.trains button,.selBar{-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5)}
+  .gl,.sec,.startbox .card,.empty,.trains button,.selBar{-webkit-backdrop-filter:blur(10px) saturate(1.4);backdrop-filter:blur(10px) saturate(1.4)}
   .daFil.gl,.daKs .gl,.daSus{-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--glass:var(--glass-2)}}
@@ -714,8 +714,20 @@ mark,.warn{border-radius:5px}
 /* appens forslag til springtype og landing: fast plads under videoen, så navnene ikke flytter sig */
 .asFo{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s2);padding:2px 2px 2px var(--s3);background:var(--glass-2);border:1px solid var(--glass-line);border-radius:var(--r-ctl);font-size:var(--fs-s)}
 .asFo[hidden]{display:flex!important;visibility:hidden}.asFo span{line-height:1.2}.asFo button{flex:none}
-@media (min-width:701px){.bar .play{flex:1 1 calc(100% - 150px)}.bar .rec,#layoutSeg,.bar .dly{order:1}.bar .grp.more{order:2}}
-@media (max-width:700px){.bar .rec{flex-wrap:wrap}.bar .rec #presetSel{flex:1 1 40%}}
+@media (min-width:701px){.bar .play{flex:1 1 calc(100% - 150px)}.bar .grp.rec,#layoutSeg,.bar .dly{order:1}.bar .grp.more{order:2}}
+@media (max-width:700px){.bar .grp.rec{flex-wrap:wrap}.bar .rec #presetSel{flex:1 1 40%}}
+/* et brugt redskab vælges med sin knap; menuen med opstillinger kommer frem under Mere */
+.bar:not(.open) .rec:has(.feltD:not([hidden]) button) #presetSel{display:none}
+/* enheder, hvor glasset gør rulningen hakkende (måles i app.js) */
+.noglas .gl,.noglas .sec,.noglas .empty,.noglas .trains button{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--glass-2)}
+#maBar .seg button{min-width:44px!important}td.code button{min-width:44px!important}
+@media (max-width:700px){#live .feltP.ned{max-height:42%;overflow:auto;padding:var(--s2) var(--s3);gap:var(--s1)}#live .feltP.ned .f{font-size:var(--fs-m)}}
+@media (orientation:landscape) and (max-height:500px){
+  #live .feltP{max-height:calc(100% - 16px);overflow:auto;top:8px}.feltP .r.k>button{min-height:44px}
+  #live .feltP.ned{left:auto;right:8px;bottom:8px;top:8px;transform:none;width:44%;align-content:start}
+  #live .bar #holdBtn{flex:1 1 100%;order:-1}
+  .asNav{flex-wrap:wrap}.asNav .long,.asNav #asUndo span{display:none}.asNav #asPrev,.asNav #asUndo{flex:none;width:var(--hit);padding:0}
+}
 </style>
 </head>
 <body>
@@ -918,9 +930,9 @@ mark,.warn{border-radius:5px}
 
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
-<script src="felt.js?v=20261222080000"></script>
-<script src="spring.js?v=20261222080000"></script>
-<script src="baand.js?v=20261222080000"></script>
-<script src="app.js?v=20261222080000"></script>
+<script src="felt.js?v=20261225040000"></script>
+<script src="spring.js?v=20261225040000"></script>
+<script src="baand.js?v=20261225040000"></script>
+<script src="app.js?v=20261225040000"></script>
 </body>
 </html>
