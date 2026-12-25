@@ -6,20 +6,22 @@ const detector = new AR.Detector({ dictionaryName: 'ARUCO_4X4_1000', maxHammingD
 let oc = null, ox = null;
 // Bånd (prøve): læs kun i de lodrette striber af billedet, hvor noget har bevæget sig de seneste 2,5 s.
 // Så koster det mindre, og stillestående måtter og linjer bliver ikke taget for et bånd.
-let bdPrev = null, bdMov = null;
+let bdPrev = null, bdMov = null, bdRow = null, bdHs = [], bdNo = 0;
 function bandCols(data, w, h, t) {
-  const n = Math.ceil(w / 16), gw = w >> 3, gh = h >> 3, g = new Uint8Array(gw * gh), cnt = new Uint16Array(n);
-  for (let y = 0, k = 0; y < gh; y++) for (let x = 0; x < gw; x++, k++) { const i = (y * 8 * w + x * 8) * 4; g[k] = (data[i] + 2 * data[i + 1] + data[i + 2]) >> 2; if (bdPrev && bdPrev.length === g.length && Math.abs(g[k] - bdPrev[k]) > 22) cnt[x >> 1]++; }
+  const n = Math.ceil(w / 16), gw = w >> 3, gh = h >> 3, g = new Uint8Array(gw * gh), cnt = new Uint16Array(n), rn = Math.ceil(h / 16), rc = new Uint16Array(rn);
+  for (let y = 0, k = 0; y < gh; y++) for (let x = 0; x < gw; x++, k++) { const i = (y * 8 * w + x * 8) * 4; g[k] = (data[i] + 2 * data[i + 1] + data[i + 2]) >> 2; if (bdPrev && bdPrev.length === g.length && Math.abs(g[k] - bdPrev[k]) > 22) { cnt[x >> 1]++; rc[y >> 1]++; } }
   if (!bdMov || bdMov.length !== n) bdMov = new Float64Array(n).fill(-1e9);
-  bdPrev = g;
+  bdPrev = g; if (!bdRow || bdRow.length !== rn) bdRow = new Float64Array(rn).fill(-1e9);
+  for (let i = 0; i < rn; i++) { if (bdRow[i] > t + 1) bdRow[i] = -1e9; if (rc[i] >= 3) bdRow[i] = t; }
   for (let i = 0; i < n; i++) { if (bdMov[i] > t + 1) bdMov[i] = -1e9; if (cnt[i] >= 3) bdMov[i] = t; }
   const cols = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (t - bdMov[i] < 2.5) for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) cols[j] = 1;
-  return cols;
+  const rows = []; bdRow.forEach((v, i) => { if (t - v < 2.5) rows.push(i); });
+  return { cols, y0: rows.length ? Math.max(0, (rows[0] - 2) * 16) : 0, y1: rows.length ? Math.min(h, (rows[rows.length - 1] + 3) * 16) : 0 };
 }
 onmessage = (e) => {
   let { w, h } = e.data;
-  const { buf, bmp, mw, t, maxId, ci, bd } = e.data;
+  const { buf, bmp, mw, t, maxId, ci, bd, arm } = e.data;
   let found = [], bw = 0, bh = 0, bands = null;
   try {
     let data;
@@ -36,8 +38,12 @@ onmessage = (e) => {
     } else data = new Uint8ClampedArray(buf);
     if (bd && !ci) { // springlæsning med bånd: kun bånd, ikke skilte (de to tager for lang tid sammen)
       bands = [];
-      const cols = bandCols(data, w, h, t);
-      if (cols.includes(1)) bands = Baand.read({ width: w, height: h, data }, { hMin: Math.max(3.5, w / 480), hMax: w / 90, step: 2, cols }).map((m) => ({ id: m.id, x: m.x / w, y: m.y / h, h: m.h }));
+      const { cols, y0, y1 } = bandCols(data, w, h, t);
+      // når båndenes størrelse i billedet er kendt, ledes der kun efter den; hvert fjerde billede ledes der efter alle
+      let lo = Math.max(3.5, w / 480), hi = w / 90;
+      if (bdHs.length > 4 && ++bdNo % 4) { const m = [...bdHs].sort((a, b) => a - b)[bdHs.length >> 1]; lo = Math.max(lo, m * 0.65); hi = Math.min(hi, m * 1.5); }
+      if (y1 && cols.includes(1)) bands = (arm ? Baand.readAll : Baand.read)({ width: w, height: h, data }, { hMin: lo, hMax: hi, step: arm ? 3 : 2, cols, y0, y1 }).map((m) => ({ id: m.id, x: m.x / w, y: m.y / h, h: m.h }));
+      for (const b of bands) bdHs.push(b.h); while (bdHs.length > 25) bdHs.shift();
       postMessage({ t, found, bands, dim: `${w}x${h}` }); return;
     }
     let markers;

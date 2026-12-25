@@ -33,7 +33,7 @@ function confirm2(b, txt, cls) {
 
 // ---------- Opsætning ----------
 const KEY = 'springklip.v1';
-const DEF = { toj: false, baand: false, baandMap: {}, baandTest: false, fps: 30, delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
+const DEF = { toj: false, baand: false, baandMap: {}, baandTest: false, baandArm: false, fps: 30, delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
 let S;
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); S = Object.assign({}, DEF, o && typeof o === 'object' && !Array.isArray(o) ? o : {}); } catch { S = { ...DEF }; }
 // ødelagte/gamle data i localStorage må ikke give en hvid side: ret alt til gyldige værdier
@@ -51,7 +51,7 @@ function sanitizeS() {
   if (S.facing !== 'user') S.facing = 'environment';
   if (typeof S.trainerHash !== 'string') S.trainerHash = '';
   S.fill = S.fill === true;
-  S.toj = S.toj === true; S.baand = S.baand === true; S.baandTest = S.baandTest === true;
+  S.toj = S.toj === true; S.baand = S.baand === true; S.baandTest = S.baandTest === true; S.baandArm = S.baandArm === true;
   if (!S.baandMap || typeof S.baandMap !== 'object' || Array.isArray(S.baandMap)) S.baandMap = {};
   if (S.types && !(Array.isArray(S.types) && S.types.every((x) => typeof x === 'string'))) delete S.types;
   S.fps = S.fps === 60 ? 60 : 30; // gemte indstillinger fra før valget fandtes mangler feltet: 30
@@ -1378,9 +1378,9 @@ if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
   const { t, found, dim } = e.data;
   if (tagKind === 'ci' && CI_DIAG) ci.dim = `Kamera ${cam.videoWidth}x${cam.videoHeight}, læst ${dim || '?'}, fundet: ${found.map((f) => f.id + ':' + Math.round(f.size)).join(' ') || 'intet'}`;
+  if (e.data.bands) { if (t === tagReq) { tagBusy = false; tagReq = null; } bdOnRead(t, e.data.bands); return; } // et sent svar tæller stadig: det har sit eget tidspunkt
   if (t !== tagReq) return; // svar på en opgivet læsning (fx fra før kameraskiftet)
   tagBusy = false; tagReq = null;
-  if (e.data.bands) { bdOnRead(t, e.data.bands); return; }
   if (tagKind === 'ci') { ciOnRead(found); return; }
   tagHist.push({ t, found });
   // nyt ur efter kameraskift (tiden går baglæns): gamle læsninger ville ellers aldrig blive ryddet
@@ -1390,7 +1390,7 @@ if (worker) worker.onmessage = (e) => {
 function maybeReadTags(t) {
   const reading = springs.filter((s) => s.state === 'reading');
   for (const s of reading) if (t > s.end + TAG_WINDOW) finishSpring(s);
-  if (tagBusy && now() - tagSent > 1.5) { tagBusy = false; tagReq = null; } // hængt billede/baggrundstråd: opgiv
+  if (tagBusy && now() - tagSent > (S.baand && !ci.open ? 6 : 1.5)) { tagBusy = false; tagReq = null; } // hængt billede/baggrundstråd: opgiv
   if (!worker || tagBusy) return;
   // afstand mellem læsninger måles med sidens eget ur (kameraets tidsstempler kan skifte ur ved kameraskift)
   const tn = now();
@@ -1407,13 +1407,13 @@ function maybeReadTags(t) {
   const w = Math.round(vw * sc), h = Math.round(vh * sc);
   tagBusy = true; tagReq = t; tagSent = tn;
   if (typeof OffscreenCanvas !== 'undefined' && window.createImageBitmap) {
-    createImageBitmap(cam).then((bmp) => { if (tagReq !== t) { bmp.close(); return; } worker.postMessage({ w, h, mw: near ? 960 : 1920, bmp, t, maxId: tagMax(), ci: near, bd: S.baand }, [bmp]); }).catch(() => { if (tagReq === t) { tagBusy = false; tagReq = null; } });
+    createImageBitmap(cam).then((bmp) => { if (tagReq !== t) { bmp.close(); return; } worker.postMessage({ w, h, mw: near ? 960 : 1920, bmp, t, maxId: tagMax(), ci: near, bd: S.baand, arm: S.baandArm }, [bmp]); }).catch(() => { if (tagReq === t) { tagBusy = false; tagReq = null; } });
     return;
   }
   if (tagC.width !== w) { tagC.width = w; tagC.height = h; }
   tagX.drawImage(cam, 0, 0, w, h);
   const img = tagX.getImageData(0, 0, w, h);
-  worker.postMessage({ w, h, buf: img.data.buffer, t, maxId: tagMax(), ci: near, bd: S.baand }, [img.data.buffer]);
+  worker.postMessage({ w, h, buf: img.data.buffer, t, maxId: tagMax(), ci: near, bd: S.baand, arm: S.baandArm }, [img.data.buffer]);
 }
 const recentTags = []; // {g, t}
 const bgTags = []; // stillestående skilt-lignende mønstre i baggrunden
@@ -1462,6 +1462,7 @@ function finishSpring(s) {
 const bdTimes = []; // hvornår de seneste billeder blev læst (til læsetakten i Opsætning)
 const bdHist = [], bdRecent = []; // {t, id, x, y} og {t, id}
 function bdOnRead(t, bands) {
+  if (ci.front) return; // et sent svar må ikke blandes med frontkameraet
   bdTimes.push(now()); if (bdTimes.length > 30) bdTimes.shift();
   while (bdHist.length && (t - bdHist[0].t > 25 || bdHist[0].t > t + 1)) bdHist.shift();
   const seen = new Set(); // bånd på begge ben tæller som én læsning pr. billede
@@ -3682,16 +3683,19 @@ function bdSetup() {
   const el = $('bdSec'); if (!el || !window.Baand) return;
   const opt = (g) => '<option value="0">Ingen</option>' + S.roster.filter((r) => r.name || r.n === g).map((r) => `<option value="${r.n}"${r.n === g ? ' selected' : ''}>${esc(ciName(r.n))}</option>`).join('');
   const sw = (c) => `<i class="bd" aria-hidden="true">${['W', ...c, 'W'].map((l) => `<u class="bd${l}"></u>`).join('')}</i>`;
-  el.innerHTML = `<h3>Bånd på læggen (prøve)</h3>
+  el.innerHTML = `<h3>Farvebånd (prøve)</h3>
     <div class="row"><button id="bdBtn" class="${S.baand ? 'on' : ''}" aria-pressed="${S.baand}">${S.baand ? 'Til' : 'Fra'}</button></div>
     <p class="muted">Kameraet læser farverne på båndet lige efter landingen og foreslår et navn. Du godkender selv. Er det i tvivl, står klippet som ukendt. Skilte læses ikke under spring, mens bånd er slået til.</p>
-    ${S.baand ? `<p class="muted">${bdDay() ? 'I dag gælder kun de bånd, der er tjekket ind. Listen her bruges de dage, ingen tjekker ind.' : 'Vælg, hvem der har hvilket bånd. Bytter pigerne bånd, så brug Indtjekning ved træningens start.'}</p>
+    ${S.baand ? `<label>Båndet sidder på</label>
+    <div class="seg" id="bdSeg" role="group" aria-label="Båndet sidder på"><button data-a="0" class="${S.baandArm ? '' : 'on'}" aria-pressed="${!S.baandArm}">Læggen</button><button data-a="1" class="${S.baandArm ? 'on' : ''}" aria-pressed="${S.baandArm}">Overarmen</button></div>
+    <p class="muted">${bdDay() ? 'I dag gælder kun de bånd, der er tjekket ind. Listen her bruges de dage, ingen tjekker ind.' : 'Vælg, hvem der har hvilket bånd. Bytter pigerne bånd, så brug Indtjekning ved træningens start.'}</p>
     <div class="bdList">${Baand.CODES.map((c, i) => `<label>${sw(c)}<span>Bånd ${i + 1}<small>${[...c].map((l) => Baand.NAME[l]).join(', ')}</small></span><select data-bd="${i + 1}" aria-label="Bånd ${i + 1}">${opt(+S.baandMap[i + 1] || 0)}</select></label>`).join('')}</div>
     <div class="row"><button id="bdTest" class="${S.baandTest ? 'on' : ''}" aria-pressed="${S.baandTest}">Skjul forslag (prøve)</button></div>
     ${bdTimes.length > 9 ? `<p class="muted">Læsetakt: ${dk1((bdTimes.length - 1) / (bdTimes[bdTimes.length - 1] - bdTimes[0]))} billeder i sekundet. Under 4 giver flere ukendte.</p>` : ''}
     <p class="muted" id="bdRes" role="status">Under en prøve navngiver du alle klip uden at se forslagene. Her står så, hvor mange der var rigtige.</p>` : ''}`;
   $('bdBtn').onclick = () => { S.baand = !S.baand; bdHist.length = 0; bdRecent.length = 0; save(); bdSetup(); };
   if (!S.baand) return;
+  $('bdSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) { S.baandArm = b.dataset.a === '1'; bdTimes.length = 0; save(); bdSetup(); } };
   $('bdTest').onclick = () => { S.baandTest = !S.baandTest; save(); bdSetup(); };
   el.querySelectorAll('[data-bd]').forEach((x) => (x.onchange = () => {
     const g = +x.value; for (const k of Object.keys(S.baandMap)) if (g && +S.baandMap[k] === g) delete S.baandMap[k]; // én gymnast = ét bånd

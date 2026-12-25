@@ -21,14 +21,15 @@
     for (let h = hMin; h <= hMax; h *= 1.12) hs.push(h);
     for (let x = 0; x < W; x += step) {
       if (o.cols && !o.cols[(x / 16) | 0]) continue; // kun søjler, hvor noget har bevæget sig
-      let mx = 0;
-      for (let y = 0, k = x * 4, j = 3; y < H; y++, k += W * 4, j += 3) { S[j] = S[j - 3] + D[k]; S[j + 1] = S[j - 2] + D[k + 1]; S[j + 2] = S[j - 1] + D[k + 2]; const r = D[k], g = D[k + 1], b = D[k + 2], hi = r > g ? (r > b ? r : b) : g > b ? g : b, lo = r < g ? (r < b ? r : b) : g < b ? g : b; wh[y] = g > 50 && hi < 1.6 * lo ? 1 : 0; if (g > mx) mx = g; }
-      if (mx < 60) continue;
+      const Y0 = o.lo ? o.lo[x] : o.y0 || 0, Y1 = o.hi ? o.hi[x] : o.y1 || H; if (Y1 - Y0 < T * hMin) continue; // kun den del af søjlen, der har indhold
+      let mx = 0, nw = 0; S[Y0 * 3] = S[Y0 * 3 + 1] = S[Y0 * 3 + 2] = 0;
+      for (let y = Y0, k = (Y0 * W + x) * 4, j = Y0 * 3 + 3; y < Y1; y++, k += W * 4, j += 3) { S[j] = S[j - 3] + D[k]; S[j + 1] = S[j - 2] + D[k + 1]; S[j + 2] = S[j - 1] + D[k + 2]; const r = D[k], g = D[k + 1], b = D[k + 2], hi = r > g ? (r > b ? r : b) : g > b ? g : b, lo = r < g ? (r < b ? r : b) : g < b ? g : b; nw += wh[y] = g > 50 && hi < 1.6 * lo ? 1 : 0; if (g > mx) mx = g; }
+      if (mx < 60 || nw < 2 * hMin * 0.5) continue; // for lidt hvidt til to hvide ringe
       const m = (a, b, c) => { const i = Math.floor(a), q = Math.floor(b), fa = a - i, fb = b - q; // middel fra a til b med brøkdele
-        const v = (z) => S[z * 3 + c], e = (z) => v(z + 1 > H ? H : z + 1) - v(z > H ? H : z); return (v(q) + fb * (q < H ? e(q) : 0) - v(i) - fa * e(i)) / (b - a); };
+        const v = (z) => S[z * 3 + c], e = (z) => v(z + 1 > Y1 ? Y1 : z + 1) - v(z > Y1 ? Y1 : z); return (v(q) + fb * (q < Y1 ? e(q) : 0) - v(i) - fa * e(i)) / (b - a); };
       for (const h of hs) {
         const q = h * 0.25, dy = Math.max(1, h / 5);
-        for (let y = o.y0 || 0; y + T * h < H - 1; y += dy) {
+        for (let y = Y0; y + T * h < Y1 - 1; y += dy) {
           // hurtigt nej: midten af de yderste ringe skal være hvidlig og næsten lige lys
           const c1 = (y + 0.5 * h) | 0, c5 = (y + (T - 0.5) * h) | 0; if (!wh[c1] || !wh[c5]) continue;
           const l1 = D[(c1 * W + x) * 4 + 1], l5 = D[(c5 * W + x) * 4 + 1], hiW = l1 > l5 ? l1 : l5, loW = l1 + l5 - hiW; if (loW < 0.5 * hiW) continue;
@@ -65,6 +66,27 @@
     }
     return out;
   }
+  // Som read, men for ringe i alle retninger (bånd på en arm, der løftes eller hænger skråt): billedet drejes trin for trin, 30° ad gangen.
+  // read alene klarer ca. ±15-30° fra lodret. Koster ca. 6 gange så meget, så kun udsnittet med bevægelse drejes.
+  function readAll(im, o = {}) {
+    const W = im.width, H = im.height, n = o.dirs || 6, st = o.step || 1; // kun de søjler, read ser på, bliver drejet
+    let x0 = 0, x1 = W;
+    if (o.cols) { const a = o.cols.indexOf(1), b = o.cols.lastIndexOf(1); if (a < 0) return []; x0 = a * 16; x1 = Math.min(W, (b + 1) * 16); }
+    const w = x1 - x0, y0 = o.y0 | 0, h = (o.y1 || H) - y0, all = read(im, o);
+    const src = new Uint32Array(im.data.buffer, im.data.byteOffset, W * H);
+    for (let k = 1; k < n; k++) {
+      const t = (k * Math.PI) / n, c = Math.cos(t), s = Math.sin(t), RW = Math.ceil(Math.abs(w * c) + Math.abs(h * s)), RH = Math.ceil(Math.abs(w * s) + Math.abs(h * c)), d = new Uint32Array(RW * RH), cols = new Uint8Array(Math.ceil(RW / 16)), lo = new Int32Array(RW).fill(1e9), hi = new Int32Array(RW);
+      for (let y = 0; y < RH; y++) { // nærmeste billedpunkt: farverne skal ikke blandes, og det er hurtigt
+        let u = -RW / 2 * c - (y - RH / 2) * s + w / 2 + x0, v = -RW / 2 * s + (y - RH / 2) * c + h / 2 + y0;
+        for (let x = 0; x < RW; x += st, u += c * st, v += s * st) { const a = Math.round(u), b = Math.round(v); if (a >= x0 && a < x1 && b >= y0 && b < y0 + h && (!o.cols || o.cols[a >> 4])) { d[y * RW + x] = src[b * W + a]; cols[x >> 4] = 1; if (y < lo[x]) lo[x] = y; hi[x] = y + 1; } }
+      }
+      for (const m of read({ width: RW, height: RH, data: new Uint8ClampedArray(d.buffer) }, { ...o, y0: 0, y1: 0, cols, lo, hi })) { const X = m.x - RW / 2, Y = m.y - RH / 2; all.push({ ...m, x: X * c - Y * s + w / 2 + x0, y: X * s + Y * c + h / 2 + y0 }); }
+    }
+    // samme sted læst i flere retninger: behold den bredeste. Er to retninger uenige om nummeret, kasseres begge
+    all.sort((a, b) => b.n / b.h - a.n / a.h); const out = [];
+    for (const m of all) { const q = out.find((r) => Math.hypot(r.x - m.x, r.y - m.y) < 4 * m.h); if (!q) out.push(m); else if (q.id !== m.id) q.bad = true; }
+    return out.filter((m) => !m.bad);
+  }
   // Hvem sprang? Bruges både i app.js og i simuleringen af en hel aften.
   // reads: [{t, id, x, y}] (x og y 0-1), s: {start, end, zone} i samme ur, recent: [{id, t}] = tidligere forslag i dag.
   // Giver {id, n, why}. Er der tvivl, er id 0 (ukendt).
@@ -100,6 +122,6 @@
   // faste lister (fra make): må ikke ændres, når båndene er syet
   const SETS = { 3: 'KBY RKY BRK GBG BKB KYR BYG GRY RBR BGR KGK YGY'.split(' ') };
   setCodes(SETS[3]);
-  const api = { SETS, COL, NAME, CODES, MAP, setCodes, read, pick, RULE, make, cls, rev, diff };
+  const api = { SETS, COL, NAME, CODES, MAP, setCodes, read, readAll, pick, RULE, make, cls, rev, diff };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Baand = api;
 })(typeof self !== 'undefined' ? self : globalThis);
