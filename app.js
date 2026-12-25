@@ -33,7 +33,7 @@ function confirm2(b, txt, cls) {
 
 // ---------- Opsætning ----------
 const KEY = 'springklip.v1';
-const DEF = { toj: false, fps: 30, delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
+const DEF = { toj: false, baand: false, baandMap: {}, baandTest: false, baandArm: false, fps: 30, delay: 30, views: 1, delays: [30, 33, 36, 39], flip: false, facing: 'environment', zone: { x0: 0.3, y0: 0.04, x1: 0.78, y1: 0.37 }, sens: 1.5, keepDays: 10, trainerHash: '', trainerHashAt: 0, roster: [] };
 let S;
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); S = Object.assign({}, DEF, o && typeof o === 'object' && !Array.isArray(o) ? o : {}); } catch { S = { ...DEF }; }
 // ødelagte/gamle data i localStorage må ikke give en hvid side: ret alt til gyldige værdier
@@ -51,7 +51,8 @@ function sanitizeS() {
   if (S.facing !== 'user') S.facing = 'environment';
   if (typeof S.trainerHash !== 'string') S.trainerHash = '';
   S.fill = S.fill === true;
-  S.toj = S.toj === true;
+  S.toj = S.toj === true; S.baand = S.baand === true; S.baandTest = S.baandTest === true; S.baandArm = S.baandArm === true;
+  if (!S.baandMap || typeof S.baandMap !== 'object' || Array.isArray(S.baandMap)) S.baandMap = {};
   if (S.types && !(Array.isArray(S.types) && S.types.every((x) => typeof x === 'string'))) delete S.types;
   S.fps = S.fps === 60 ? 60 : 30; // gemte indstillinger fra før valget fandtes mangler feltet: 30
   if (!(fin(S.trainerHashAt) && S.trainerHashAt >= 0)) S.trainerHashAt = 0;
@@ -1420,6 +1421,7 @@ if (worker) worker.onerror = () => { tagBusy = false; tagReq = null; };
 if (worker) worker.onmessage = (e) => {
   const { t, found, dim } = e.data;
   if (tagKind === 'ci' && CI_DIAG) ci.dim = `Kamera ${cam.videoWidth}x${cam.videoHeight}, læst ${dim || '?'}, fundet: ${found.map((f) => f.id + ':' + Math.round(f.size)).join(' ') || 'intet'}`;
+  if (e.data.bands) { if (t === tagReq) { tagBusy = false; tagReq = null; } bdOnRead(t, e.data.bands); return; } // et sent svar tæller stadig: det har sit eget tidspunkt
   if (t !== tagReq) return; // svar på en opgivet læsning (fx fra før kameraskiftet)
   tagBusy = false; tagReq = null;
   if (tagKind === 'ci') { ciOnRead(found); return; }
@@ -1431,28 +1433,30 @@ if (worker) worker.onmessage = (e) => {
 function maybeReadTags(t) {
   const reading = springs.filter((s) => s.state === 'reading');
   for (const s of reading) if (t > s.end + TAG_WINDOW) finishSpring(s);
-  if (tagBusy && now() - tagSent > 1.5) { tagBusy = false; tagReq = null; } // hængt billede/baggrundstråd: opgiv
+  if (tagBusy && now() - tagSent > (S.baand && !ci.open ? 6 : 1.5)) { tagBusy = false; tagReq = null; } // hængt billede/baggrundstråd: opgiv
   if (!worker || tagBusy) return;
   // afstand mellem læsninger måles med sidens eget ur (kameraets tidsstempler kan skifte ur ved kameraskift)
   const tn = now();
   const forSpring = !ci.front && !ci.open && (springs.some((s) => s.state === 'reading') || (S.clipOn !== false && tn - lastMove < 3));
-  if (forSpring) { if (tn - lastTag < 0.22) return; }
+  const bdOn = S.baand && !ci.front && !ci.open && S.clipOn !== false; // bånd læses hele tiden: så ved vi, hvem der stod der FØR springet
+  if (bdOn) { if (tn - lastTag < 0.15) return; }
+  else if (forSpring) { if (tn - lastTag < 0.22) return; }
   else if (!ciWantsRead() || tn - lastTag < CI_READ_GAP) return; // indtjekning: ca. 4 læsninger/s
   const vw = cam.videoWidth, vh = cam.videoHeight;
   if (!vw) return;
-  lastTag = tn; tagKind = forSpring ? 'spring' : 'ci';
+  lastTag = tn; tagKind = forSpring || bdOn ? 'spring' : 'ci';
   // til indtjekning holdes skiltet tæt på, så et mindre billede er nok (sparer kræfter)
-  const sc = Math.min(1, (forSpring ? 1920 : 960) / vw);
+  const near = tagKind === 'ci', sc = Math.min(1, (near ? 960 : 1920) / vw);
   const w = Math.round(vw * sc), h = Math.round(vh * sc);
   tagBusy = true; tagReq = t; tagSent = tn;
   if (typeof OffscreenCanvas !== 'undefined' && window.createImageBitmap) {
-    createImageBitmap(cam).then((bmp) => { if (tagReq !== t) { bmp.close(); return; } worker.postMessage({ w, h, mw: forSpring ? 1920 : 960, bmp, t, maxId: tagMax(), ci: !forSpring }, [bmp]); }).catch(() => { if (tagReq === t) { tagBusy = false; tagReq = null; } });
+    createImageBitmap(cam).then((bmp) => { if (tagReq !== t) { bmp.close(); return; } worker.postMessage({ w, h, mw: near ? 960 : 1920, bmp, t, maxId: tagMax(), ci: near, bd: S.baand, arm: S.baandArm }, [bmp]); }).catch(() => { if (tagReq === t) { tagBusy = false; tagReq = null; } });
     return;
   }
   if (tagC.width !== w) { tagC.width = w; tagC.height = h; }
   tagX.drawImage(cam, 0, 0, w, h);
   const img = tagX.getImageData(0, 0, w, h);
-  worker.postMessage({ w, h, buf: img.data.buffer, t, maxId: tagMax(), ci: !forSpring }, [img.data.buffer]);
+  worker.postMessage({ w, h, buf: img.data.buffer, t, maxId: tagMax(), ci: near, bd: S.baand, arm: S.baandArm }, [img.data.buffer]);
 }
 const recentTags = []; // {g, t}
 const bgTags = []; // stillestående skilt-lignende mønstre i baggrunden
@@ -1489,10 +1493,60 @@ function finishSpring(s) {
   s.g = tagToG(s.tag);
   if (s.tag) recentTags.push({ g: s.tag, t: s.end });
   while (recentTags.length > 20) recentTags.shift();
+  bdJudge(s);
   s.state = 'clipping';
   // "gemt" vises først, når klippet faktisk er skrevet (runClips)
-  s.msg = s.g ? `Spring gemt: ${gName(s.g)}` : s.tag ? `Spring gemt: skilt ${s.tag} er ikke tjekket ind` : 'Spring gemt, uden navn';
+  s.msg = s.g ? `Spring gemt: ${gName(s.g)}` : s.tag ? `Spring gemt: skilt ${s.tag} er ikke tjekket ind` : s.sg && !S.baandTest ? `Spring gemt. Foreslået: ${ciName(s.sg)}` : 'Spring gemt, uden navn';
   queueClip(s);
+}
+
+// ---------- Bånd på læggen (prøve, slået fra som standard) ----------
+// Båndet læses af det samme kamera lige efter landingen. Siden sætter ALDRIG navnet selv: kun et forslag (sg), som træneren godkender.
+const bdTimes = []; // hvornår de seneste billeder blev læst (til læsetakten i Opsætning)
+const bdHist = [], bdRecent = []; // {t, id, x, y} og {t, id}
+function bdOnRead(t, bands) {
+  if (ci.front) return; // et sent svar må ikke blandes med frontkameraet
+  bdTimes.push(now()); if (bdTimes.length > 30) bdTimes.shift();
+  while (bdHist.length && (t - bdHist[0].t > 25 || bdHist[0].t > t + 1)) bdHist.shift();
+  const seen = new Set(); // bånd på begge ben tæller som én læsning pr. billede
+  for (const b of bands) if (!seen.has(b.id)) { seen.add(b.id); bdHist.push({ t, id: b.id, x: b.x, y: b.y }); }
+}
+const bdDay = () => Object.keys(ciData().map).some((k) => +k > 100); // er der tjekket bånd ind i dag, gælder kun dagens
+const bdG = (id) => +(bdDay() ? ciData().map[100 + id] : S.baandMap[id]) || 0;
+function bdZone(s) { // alle felter i opstillingen samlet; springet på banen har sit eget sted
+  if (s.near) return { x0: s.near.x, x1: s.near.x, y0: 0 };
+  const z = preset().zones.filter((q) => q.type !== 'lane');
+  return z.length ? { x0: Math.min(...z.map((q) => q.x0)), x1: Math.max(...z.map((q) => q.x1)), y0: Math.min(...z.map((q) => q.y0)) } : null;
+}
+function bdJudge(s) {
+  if (!S.baand || !window.Baand) return;
+  while (bdRecent.length && (s.end - bdRecent[0].t > 120 || bdRecent[0].t > s.end + 1)) bdRecent.shift();
+  const r = Baand.pick({ start: s.start, end: s.end, zone: bdZone(s) }, bdHist, bdRecent);
+  s.bd = { id: r.id, n: r.n, why: r.why };
+  if (!r.id) return;
+  bdRecent.push({ t: s.end, id: r.id });
+  s.sg = bdG(r.id); s.sgn = r.n; // et bånd, der ikke er koblet til nogen, giver intet forslag
+}
+const bdMeta = (s) => (s.sg ? { sg: s.sg, sgn: s.sgn } : {});
+// vises kun, når appen også har fundet et spring i klippet, eller båndet er set mange gange (falske klip er ellers den største fejlkilde)
+const sugG = (c) => (S.baand && c.sg > 0 && !c.g && (c.sgn >= Baand.RULE.noFly || jumps[c.id]?.e === 1) && S.roster.some((r) => r.n === c.sg) ? c.sg : 0);
+const sugShow = (c) => (S.baandTest ? 0 : sugG(c));
+async function sugAccept(l) { // træneren har trykket: først nu bliver forslaget til et navn
+  let n = 0; const was = [];
+  for (const c of l) { const g = sugShow(c); if (g && await setClipG(c.id, g)) { was.push(c.id); cardUpd(c.id, g); n++; } }
+  if (n) pushUndo({ label: `${n} ${n === 1 ? 'navn' : 'navne'} godkendt`, undo: async () => { for (const id of was) if (await setClipG(id, 0)) cardUpd(id, 0); refreshLists(); } });
+  return n;
+}
+// Prøve: forslag holdt op mod de navne, træneren har sat uden at se forslagene. Nedre grænse = Clopper-Pearson, 95 % sikkerhed (ensidet 97,5 %)
+function binLow(k, n) {
+  if (!k) return 0; const lf = [0]; for (let i = 1; i <= n; i++) lf[i] = lf[i - 1] + Math.log(i);
+  const tail = (p) => { let s = 0; for (let i = k; i <= n; i++) s += Math.exp(lf[n] - lf[i] - lf[n - i] + i * Math.log(p) + (n - i) * Math.log(1 - p || 1e-300)); return s; };
+  let a = 0, b = k / n; for (let i = 0; i < 50; i++) { const m = (a + b) / 2; if (tail(m) > 0.025) b = m; else a = m; } return a;
+}
+function bdScore(clips) {
+  const o = { ok: 0, bad: 0, none: 0, wait: 0 };
+  for (const c of clips) { const g = sugG({ ...c, g: 0 }); if (!(c.g > 0)) { if (g) o.wait++; } else if (!g) o.none++; else if (g === c.g) o.ok++; else o.bad++; }
+  return o;
 }
 
 // ---------- Indtjekning ----------
@@ -1507,7 +1561,8 @@ function ciData() {
   if (!S.checkin || S.checkin.day !== d || typeof S.checkin.map !== 'object' || !S.checkin.map) { S.checkin = { day: d, map: {}, locked: false }; save(); }
   return S.checkin;
 }
-const ciActive = () => Object.keys(ciData().map).length > 0;
+const ciActive = () => Object.keys(ciData().map).some((k) => +k <= 100); // 101 og op er bånd
+const tagNm = (t) => (t > 100 ? `Bånd ${t - 100}` : `Skilt ${t}`);
 function tagToG(tag) {
   if (!tag) return 0;
   if (!ciActive()) return tag; // som hidtil: skilt N = nr. N
@@ -1548,7 +1603,7 @@ function ciSeen(tag) {
   ci.tag = tag; ci.ign = { id: tag, last: now() };
   if (ciData().locked) {
     const g = +ciData().map[tag] || 0;
-    ciFlash('locked', 'Indtjekningen er låst', g ? `Skilt ${tag} = ${ciName(g)}` : `Skilt ${tag} er ikke tjekket ind`, 2500);
+    ciFlash('locked', 'Indtjekningen er låst', g ? `${tagNm(tag)} = ${ciName(g)}` : `${tagNm(tag)} er ikke tjekket ind`, 2500);
     return;
   }
   ci.state = 'pick'; ciRender();
@@ -1561,7 +1616,7 @@ function ciFlash(state, msg, sub, ms) {
 function ciPick(g, b) {
   if (ciData().locked) return;
   const m = ciData().map, tag = ci.tag, cur = +m[tag] || 0, had = ciTagOf(g);
-  if (had && had !== tag && b && !confirm2(b, `Har skilt ${had}. Er du ${ciName(g)}? Tryk igen`)) return;
+  if (had && had !== tag && b && !confirm2(b, `Har ${tagNm(had).toLowerCase()}. Er du ${ciName(g)}? Tryk igen`)) return;
   if (cur && cur !== g && ci.state !== 'ask') { ci.g = g; ci.state = 'ask'; ciRender(); return; }
   ciAssign(tag, g);
 }
@@ -1572,7 +1627,7 @@ function ciAssign(tag, g) {
   if (old && old !== tag) delete d.map[old]; // én gymnast = ét skilt
   d.map[tag] = g; save();
   ci.ign = { id: tag, last: now() };
-  ciFlash('done', `Skilt ${tag} = ${ciName(g)} ✓`, old && old !== tag ? `Flyttet fra skilt ${old}` : '', 1500);
+  ciFlash('done', `${tagNm(tag)} = ${ciName(g)} ✓`, old && old !== tag ? `Flyttet fra ${tagNm(old).toLowerCase()}` : '', 1500);
   return true;
 }
 function ciRemove(tag) { const d = ciData(); if (d.locked) return; delete d.map[tag]; save(); ciRender(); }
@@ -1641,7 +1696,7 @@ function ciDraw() {
   else x.drawImage(cam, 0, 0, w, h);
 }
 function syncCiBtn() {
-  const n = ciActive() ? Object.keys(ciData().map).length : 0;
+  const n = Object.keys(ciData().map).length;
   $('ciBtn').textContent = n ? `Indtjekning (${n})` : 'Indtjekning';
   $('ciBtn').classList.toggle('on', n > 0);
 }
@@ -1655,14 +1710,14 @@ function ciRender() {
   names.innerHTML = ''; pin.hidden = ci.state !== 'pin'; $('ciCam').hidden = ci.state === 'pin';
   if (ci.state !== 'pin') pin.innerHTML = '';
   if (ci.state === 'scan') {
-    msg.innerHTML = locked ? 'Indtjekningen er låst<small>Tryk "Lås op" og skriv trænerkoden for at ændre</small>' : (ci.multi ? `Hold kun ét skilt op<small>Der er flere skilte i billedet (skilt ${esc(ci.multiIds)}). Hold ét skilt tæt på kameraet</small>` : 'Hold dit skilt op foran kameraet<small>Hold ét skilt tæt på kameraet og stille</small>');
+    msg.innerHTML = locked ? 'Indtjekningen er låst<small>Tryk "Lås op" og skriv trænerkoden for at ændre</small>' : (ci.multi ? `Hold kun ét skilt op<small>Der er flere skilte i billedet (skilt ${esc(ci.multiIds)}). Hold ét skilt tæt på kameraet</small>` : (S.baand ? 'Vis dit bånd eller skilt foran kameraet<small>Hold ét bånd lodret, glat og tæt på kameraet</small>' : 'Hold dit skilt op foran kameraet<small>Hold ét skilt tæt på kameraet og stille</small>'));
   } else if (ci.state === 'pick') {
-    msg.innerHTML = `Skilt ${ci.tag} – hvem er du?`;
+    msg.innerHTML = `${tagNm(ci.tag)} – hvem er du?`;
     const named = S.roster.filter((g) => g.name), list = named.length ? named : S.roster, m = d.map;
-    names.innerHTML = list.map((g) => { const t = ciTagOf(g.n), mine = +m[ci.tag] === g.n; return `<button data-cig="${g.n}" class="${mine ? 'on' : ''}">${esc(ciName(g.n))}${t ? `<small>skilt ${t}</small>` : ''}</button>`; }).join('')
+    names.innerHTML = list.map((g) => { const t = ciTagOf(g.n), mine = +m[ci.tag] === g.n; return `<button data-cig="${g.n}" class="${mine ? 'on' : ''}">${esc(ciName(g.n))}${t ? `<small>${tagNm(t).toLowerCase()}</small>` : ''}</button>`; }).join('')
       + '<button id="ciCancel" class="ghost">Annullér</button>';
   } else if (ci.state === 'ask') {
-    msg.innerHTML = `Skilt ${ci.tag} er allerede ${esc(ciName(+d.map[ci.tag]))}<small>Skal skiltet være ${esc(ciName(ci.g))} i stedet?</small>`;
+    msg.innerHTML = `${tagNm(ci.tag)} er allerede ${esc(ciName(+d.map[ci.tag]))}<small>Skal skiltet være ${esc(ciName(ci.g))} i stedet?</small>`;
     names.innerHTML = `<button id="ciYes" class="acc">Ja, skift til ${esc(ciName(ci.g))}</button><button id="ciNo">Nej</button>`;
   } else if (ci.state === 'done' || ci.state === 'locked') {
     msg.innerHTML = `${esc(ci.msg)}${ci.sub ? `<small>${esc(ci.sub)}</small>` : ''}`;
@@ -1678,7 +1733,7 @@ function ciRender() {
   if ($('ciNo')) $('ciNo').onclick = () => { ci.state = 'pick'; ciRender(); };
   const tags = Object.keys(d.map).map(Number).sort((a, b) => a - b);
   $('ciList').innerHTML = tags.length
-    ? tags.map((t) => `<div class="ciRow"><b>Skilt ${t}</b><span>${esc(ciName(+d.map[t]))}</span>${locked ? '' : `<button class="ghost bad" data-cirm="${t}">Fjern</button>`}</div>`).join('')
+    ? tags.map((t) => `<div class="ciRow"><b>${tagNm(t)}</b><span>${esc(ciName(+d.map[t]))}</span>${locked ? '' : `<button class="ghost bad" data-cirm="${t}">Fjern</button>`}</div>`).join('')
     : '<p class="muted">Ingen er tjekket ind i dag. Uden indtjekning gælder skiltets nummer (skilt 7 = nr. 7).</p>';
   $('ciList').querySelectorAll('[data-cirm]').forEach((b) => (b.onclick = () => { if (confirm2(b, 'Tryk igen')) ciRemove(+b.dataset.cirm); }));
   syncCiBtn();
@@ -1756,7 +1811,7 @@ async function makeClip(s, frames) {
   const mid = frames[Math.floor(frames.length / 2)];
   const thumb = await thumbOf(mid.blob);
   const dur = frames[frames.length - 1].t - frames[0].t;
-  const base = { id: s.id, d: s.d, at: s.wall, g: s.g || 0, tag: s.tag ?? null, dur: Math.round(dur * 10) / 10, thumb };
+  const base = { id: s.id, d: s.d, at: s.wall, g: s.g || 0, tag: s.tag ?? null, ...bdMeta(s), dur: Math.round(dur * 10) / 10, thumb };
   const mime = pickMime();
   if (mime && recC.captureStream) try {
     const first = await createImageBitmap(frames[0].blob);
@@ -2774,11 +2829,14 @@ async function thumbsFor(ids) {
     kcTx('t', 'readwrite', (st) => data.forEach((r) => st.put({ id: r.id, thumb: r.thumb || '' })));
   }
 }
+let sgCol = true; // har skyen kolonnerne til forslag?
 async function allClips() {
   const local = await listClips();
   if (!cloudTrainer) return local;
   // uden miniaturer (ca. 32 kB pr. klip): listen hentes mange gange i løbet af en træning. Miniaturer hentes kun for klip, vi ikke har set.
-  let { data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500));
+  let data = null, error = true;
+  if (S.baand && sgCol) { ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag, sg, sgn').order('at', { ascending: false }).limit(500))); if (error && !netMsg(error)) sgCol = false; }
+  if (error) ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500)));
   // mangler kolonnen tag i skyen (ikke migreret endnu), hentes som før uden
   if (error && !netMsg(error)) ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d').order('at', { ascending: false }).limit(500)));
   if (error) return local;
@@ -2789,7 +2847,7 @@ async function allClips() {
   const out = local.slice();
   for (const r of data || []) {
     if (nq[r.id] && isFinite(nq[r.id].g) && nqOwn(nq[r.id]).includes(r.g)) r.g = nq[r.id].g;
-    const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: thumbMem.get(r.id) || '', d: r.d, tag: r.tag ?? null, cloud: true, remote: true };
+    const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: thumbMem.get(r.id) || '', d: r.d, tag: r.tag ?? null, ...(r.sg ? { sg: r.sg, sgn: r.sgn } : {}), cloud: true, remote: true };
     remoteCache.set(r.id, m);
     const l = byId.get(r.id);
     if (!l) out.push(m);
@@ -2956,7 +3014,7 @@ function cardJump(c) { // type eller landing er ændret i afspilleren
 function cardUpd(id, g) {
   const el = document.querySelector(`#clipsWrap .clip[data-id="${CSS.escape(id)}"]`);
   if (!el) return;
-  el.classList.toggle('unk', !g);
+  el.classList.toggle('unk', !g); if (g) el.querySelector('.sugOk')?.remove();
   const who = el.querySelector('.who'); if (who) { who.classList.toggle('unk', !g); who.textContent = g ? gName(g) : 'Ukendt'; }
   const s = el.querySelector('select[data-g]'); if (s) s.value = String(g || 0);
   const c = clipPool.find((x) => x.id === id); if (c) c.g = g;
@@ -3028,14 +3086,16 @@ async function renderClips() {
       <div class="clip${c.g ? '' : ' unk'}${selMode && selIds.has(c.id) ? ' sel' : ''}" data-id="${esc(c.id)}">
         <button class="thumb" data-play="${esc(c.id)}"${thumbCss(c.thumb)} aria-label="${selMode && !clipsF.sus ? 'Vælg' : 'Afspil'} ${esc(c.g ? gName(c.g) : 'ukendt')}, kl. ${esc(clockOf(c.at))}">${selMode && !clipsF.sus ? '<i class="chk" aria-hidden="true"></i>' : PLAY_SVG}<span>${num(c.dur)} s</span></button>${selMode && clipsF.sus ? `<button class="pick" data-pick="${esc(c.id)}" aria-label="Vælg klippet"><i class="chk" aria-hidden="true"></i></button>` : ''}
         <div class="meta"><div class="who${c.g ? '' : ' unk'}">${esc(c.g ? gName(c.g) : 'Ukendt')}${!c.g && c.tag ? ` <small>Skilt ${esc(String(c.tag))}</small>` : ''}</div>
+          ${sugShow(c) ? `<button class="sugOk" data-sugok="${esc(c.id)}"><span>Foreslået: ${esc(ciName(sugShow(c)))}</span><b>Godkend</b></button>` : ''}
           <select data-g="${esc(c.id)}" aria-label="Gymnast, kl. ${esc(clockOf(c.at))}">${gOpts(c.g)}</select>
           <span class="kl"><b>${esc(clockOf(c.at))}</b>${c.d ? ` ${esc(c.d)}` : ''}</span><span class="typ">${typCell(c)}</span><span class="lan">${LAND[jumps[c.id]?.l] || ''}</span>
           ${clipsF.sus ? `<button class="bad ghost" data-del="${esc(c.id)}">Slet</button>` : ''}</div></div>`;
   const unsent = list.filter((c) => !c.cloud).length;
   const sl = $('trains') ? $('trains').scrollLeft : null; // bevar den vandrette rulning ved genopbygning
-  const todoN = selT ? selT.u : unkAll;
+  const todoN = selT ? selT.u : unkAll, sugL = shown.filter((c) => sugShow(c) && !delPend.has(c.id) && !delDone.has(c.id));
   w.innerHTML = `<div class="row rowT"><h2>Klip</h2><button id="lockBtn" class="ghost">Lås</button><i class="br"></i>
       <button id="tidyBtn" class="acc"${list.length ? '' : ' hidden'}${todoN || susN ? '' : ' disabled'}>Ryd op${todoN || susN ? ` (${Math.max(todoN, susN)})` : ''}</button>
+      ${sugL.length ? `<button id="sugAll">Godkend ${sugL.length} forslag</button>` : ''}
       <button id="selBtn" class="${selMode && !clipsF.sus ? 'on' : ''}"${list.length ? '' : ' hidden'}${shown.length ? '' : ' disabled'}>Vælg flere</button>
       <button id="clMore" class="ghost"${list.length ? '' : ' hidden'} aria-expanded="${!!clipsF.more}">Mere</button></div>
     <div class="row" id="clMoreRow"${list.length && (clipsF.more || cmpPick || clipsF.ov) ? '' : ' hidden'}>
@@ -3076,6 +3136,8 @@ async function renderClips() {
   $('lockBtn').onclick = () => lockTrainer(true);
   if ($('goLive')) $('goLive').onclick = () => show('live');
   if ($('awayDel')) $('awayDel').onclick = (e) => { if (!confirm2(e.target, `Tryk igen: slet ${awayIds.length} klip`)) return; const l = awayIds.map((id) => ({ id })); if (softDel(l, () => renderClips())) e.target.closest('.row').remove(); };
+  if ($('sugAll')) $('sugAll').onclick = async (e) => { if (confirm2(e.currentTarget, `Tryk igen: godkend ${sugL.length}`)) { await sugAccept(sugL); renderClips(); } };
+  w.querySelectorAll('[data-sugok]').forEach((b) => (b.onclick = async () => { const c = clipPool.find((x) => x.id === b.dataset.sugok); if (c && await sugAccept([c])) b.remove(); }));
   $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
   $('selBtn').onclick = () => { if (clipsF.sus) { susOff(); selMode = false; } selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
   w.querySelectorAll('[data-play]').forEach((b) => {
@@ -3370,7 +3432,9 @@ async function asShow(i) {
   const pg = asPrevG(c), today = asTodaySet(c);
   const sm = $('asSame'); sm.dataset.g = pg || ''; sm.disabled = !pg;
   sm.innerHTML = `<span>Samme som forrige${pg ? `: <b>${esc(pg === TEAM ? 'Holdet' : ciName(pg))}</b>` : ''}</span>`;
-  if (S.toj) { $('asSugS').textContent = 'ser på tøjet …'; $('asSug').innerHTML = ''; } else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen');
+  const bs = sugShow(c);
+  if (bs) asSugShow([bs, ...asSuggest(c).filter((g) => g !== bs)], c, `båndet siger ${ciName(bs)}`);
+  else if (S.toj) { $('asSugS').textContent = 'ser på tøjet …'; $('asSug').innerHTML = ''; } else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen');
   // hvert navn har én fast plads; dem, der er med i dag, har lys kant
   $('asRest').innerHTML = S.roster.filter((r) => r.name || today.has(r.n) || c.g === r.n || !S.roster.some((x) => x.name)).map((r) => asNameBtn(r.n, c.g === r.n, today.has(r.n) ? ' her' : '')).join('') + asNameBtn(TEAM, c.g === TEAM, ' team');
   asUndoLbl(); asSpeedUpd(); undoPos();
@@ -3385,7 +3449,7 @@ async function asShow(i) {
   let u = null;
   if (full?.blob) u = asUrl = URL.createObjectURL(full.blob);
   else if (full?.url) { u = await remoteBlobUrl(full); if (tok !== asTok) return; }
-  if (S.toj) { if (u) tjShow(c, tok); else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen'); }
+  if (S.toj && !bs) { if (u) tjShow(c, tok); else asSugShow(asSuggest(c), c, 'ud fra rækkefølgen'); }
   if (!u) { v.hidden = true; img.src = safeThumb(c.thumb); img.hidden = !img.getAttribute('src'); ld.hidden = !!img.getAttribute('src'); ld.textContent = 'Kun et stillbillede'; return; }
   v.src = u; asSpeedUpd(); v.play().catch(() => {});
   // hent kun det næste skyklip i forvejen, så bladring føles øjeblikkelig
@@ -3613,6 +3677,7 @@ function renderSetup() {
       <div class="row"><button id="tojBtn" class="${S.toj ? 'on' : ''}" aria-pressed="${S.toj}">${S.toj ? 'Til' : 'Fra'}</button></div>
       <p class="muted">I "Hvem springer?" vises tre forslag ud fra dagens tøj og rækkefølgen. Appen måler kun tøjets farver, ikke ansigt eller krop. Farverne gemmes ikke og forlader ikke enheden. Du vælger altid selv navnet. Fortæl forældrene om det, før du slår det til.</p>
     </div>
+    <div class="sec" id="bdSec"></div>
     <div class="sec"><h3>Opbevaring</h3>
       <label>Slet klip på denne enhed automatisk efter <input id="keep" type="number" min="1" max="365" value="${S.keepDays}" style="width:90px;display:inline-block"> dage</label>
       <p class="muted">I skyen slettes klip altid efter ${CLOUD_KEEP} dage.</p>
@@ -3702,6 +3767,7 @@ function renderSetup() {
   };
   $('temaSeg').onclick = (e) => { const b = e.target.closest('[data-tm]'); if (!b) return; springklipTema.set(b.dataset.tm); $('temaSeg').querySelectorAll('[data-tm]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   $('tojBtn').onclick = () => { S.toj = !S.toj; if (!S.toj) tjClear(); save(); const b = $('tojBtn'); b.textContent = S.toj ? 'Til' : 'Fra'; b.classList.toggle('on', S.toj); b.setAttribute('aria-pressed', S.toj); };
+  bdSetup();
   $('sens').oninput = (e) => { S.sens = +e.target.value; $('sensV').textContent = dk1(S.sens); e.target.setAttribute('aria-valuetext', dk1(S.sens) + ' procent'); save(); };
   $('keep').onchange = (e) => { S.keepDays = Math.max(1, +e.target.value || 10); save(); $('keepNote').textContent = S.keepDays; };
   $('wipe').onclick = async (e) => {
@@ -3714,6 +3780,35 @@ function renderSetup() {
   };
   $('testFile').onchange = (e) => { const f = e.target.files[0]; if (f) { show('live'); startCamera(f); } };
   $('newPin').onclick = pinChange;
+}
+// Opsætning af bånd: til/fra, hvem der har hvilket bånd, og resultatet af en prøve
+function bdSetup() {
+  const el = $('bdSec'); if (!el || !window.Baand) return;
+  const opt = (g) => '<option value="0">Ingen</option>' + S.roster.filter((r) => r.name || r.n === g).map((r) => `<option value="${r.n}"${r.n === g ? ' selected' : ''}>${esc(ciName(r.n))}</option>`).join('');
+  const sw = (c) => `<i class="bd" aria-hidden="true">${['W', ...c, 'W'].map((l) => `<u class="bd${l}"></u>`).join('')}</i>`;
+  el.innerHTML = `<h3>Farvebånd (prøve)</h3>
+    <div class="row"><button id="bdBtn" class="${S.baand ? 'on' : ''}" aria-pressed="${S.baand}">${S.baand ? 'Til' : 'Fra'}</button></div>
+    <p class="muted">Kameraet læser farverne på båndet lige efter landingen og foreslår et navn. Du godkender selv. Er det i tvivl, står klippet som ukendt. Skilte læses ikke under spring, mens bånd er slået til.</p>
+    ${S.baand ? `<label>Båndet sidder på</label>
+    <div class="seg" id="bdSeg" role="group" aria-label="Båndet sidder på"><button data-a="0" class="${S.baandArm ? '' : 'on'}" aria-pressed="${!S.baandArm}">Læggen</button><button data-a="1" class="${S.baandArm ? 'on' : ''}" aria-pressed="${S.baandArm}">Overarmen</button></div>
+    <p class="muted">${bdDay() ? 'I dag gælder kun de bånd, der er tjekket ind. Listen her bruges de dage, ingen tjekker ind.' : 'Vælg, hvem der har hvilket bånd. Bytter pigerne bånd, så brug Indtjekning ved træningens start.'}</p>
+    <div class="bdList">${Baand.CODES.map((c, i) => `<label>${sw(c)}<span>Bånd ${i + 1}<small>${[...c].map((l) => Baand.NAME[l]).join(', ')}</small></span><select data-bd="${i + 1}" aria-label="Bånd ${i + 1}">${opt(+S.baandMap[i + 1] || 0)}</select></label>`).join('')}</div>
+    <div class="row"><button id="bdTest" class="${S.baandTest ? 'on' : ''}" aria-pressed="${S.baandTest}">Skjul forslag (prøve)</button></div>
+    ${bdTimes.length > 9 ? `<p class="muted">Læsetakt: ${dk1((bdTimes.length - 1) / (bdTimes[bdTimes.length - 1] - bdTimes[0]))} billeder i sekundet. Under 4 giver flere ukendte.</p>` : ''}
+    <p class="muted" id="bdRes" role="status">Under en prøve navngiver du alle klip uden at se forslagene. Her står så, hvor mange der var rigtige.</p>` : ''}`;
+  $('bdBtn').onclick = () => { S.baand = !S.baand; bdHist.length = 0; bdRecent.length = 0; save(); bdSetup(); };
+  if (!S.baand) return;
+  $('bdSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) { S.baandArm = b.dataset.a === '1'; bdTimes.length = 0; save(); bdSetup(); } };
+  $('bdTest').onclick = () => { S.baandTest = !S.baandTest; save(); bdSetup(); };
+  el.querySelectorAll('[data-bd]').forEach((x) => (x.onchange = () => {
+    const g = +x.value; for (const k of Object.keys(S.baandMap)) if (g && +S.baandMap[k] === g) delete S.baandMap[k]; // én gymnast = ét bånd
+    if (g) S.baandMap[x.dataset.bd] = g; else delete S.baandMap[x.dataset.bd];
+    save(); bdSetup();
+  }));
+  liveClips().then((l) => {
+    const p = $('bdRes'), o = bdScore(l), n = o.ok + o.bad; if (!p || !n) return;
+    p.textContent = `Forslag holdt op mod dine navne: ${o.ok} rigtige, ${o.bad} forkerte, ${o.none} uden forslag${o.wait ? `, ${o.wait} forslag på klip uden navn` : ''}. Mindst ${Math.floor(binLow(o.ok, n) * 100)} % rigtige (95 % sikkerhed).`;
+  }).catch(() => {});
 }
 // Skift trænerkode: kræver den nuværende kode, og den nye gælder først, når der trykkes Gem.
 function pinChange() {
@@ -3858,6 +3953,7 @@ async function cloudUpload(c) {
     let ins = await sb.from('clips').upsert({ ...row, tag: cur.tag ?? null });
     if (ins.error) ins = await sb.from('clips').upsert(row); // skyen kender (endnu) ikke kolonnen tag
     if (ins.error) return false;
+    if (S.baand && cur.sg) await sb.from('clips').update({ sg: cur.sg, sgn: cur.sgn }).eq('id', c.id); // fejler stille, til skyen har kolonnerne (se rapport/genkend/baand.sql)
     cur = await getClip(c.id);
     if (!cur) { await cloudDel(c.id, path).catch(() => delQAdd([c.id], path)); return false; }
     let sent = row.g;
@@ -4225,7 +4321,7 @@ async function makeClip264(s, a, b) {
   const mid = ch.findIndex((f) => f.t >= (s.start + s.end) / 2);
   const thumb = await thumb264(ch, mid < 0 ? ch.length >> 1 : mid);
   const dur = ch[ch.length - 1].t - t0;
-  const c = { id: s.id, d: s.d, at: s.wall, g: s.g || 0, tag: s.tag ?? null, dur: Math.round(dur * 10) / 10, thumb, blob, mime: 'video/mp4' };
+  const c = { id: s.id, d: s.d, at: s.wall, g: s.g || 0, tag: s.tag ?? null, ...bdMeta(s), dur: Math.round(dur * 10) / 10, thumb, blob, mime: 'video/mp4' };
   await putClip(c); refreshLists(); setRec(); cloudUpload(c);
   return true;
 }
@@ -4865,5 +4961,5 @@ const feltUI = felt && window.Felt.start({ stage: $('stage'), knap: $('feltBtn')
 if (feltUI) $('feltBtn').onclick = () => (running ? trainerGate(() => feltUI.aabn()) : feltUI.aabn()); else $('feltBtn').hidden = true;
 
 // til test (findes ikke på den udgivne side)
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__springklip = { felt, feltUI, tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fo: { all: () => fo, put: foPut, of: foOf }, fl: { spring: flSpring, read: flRead, find: flFind, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__springklip = { felt, feltUI, bd: { hist: bdHist, recent: bdRecent, judge: bdJudge, score: bdScore, low: binLow, g: bdG }, tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fo: { all: () => fo, put: foPut, of: foOf }, fl: { spring: flSpring, read: flRead, find: flFind, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
