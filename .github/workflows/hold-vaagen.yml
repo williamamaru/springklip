@@ -1,18 +1,25 @@
 # Holder Supabase-projektet vågent: gratis projekter sættes på pause efter en uge uden aktivitet,
 # og så kan gymnasterne ikke se deres spring. Sender et par små forespørgsler hver dag.
+# Svarer Supabase ikke, bliver kørslen rød, og GitHub sender en mail til ejeren.
 # Nøglen er den offentlige (publishable) nøgle, som også står i app.js.
 name: Hold Supabase vågen
 on:
   schedule:
     - cron: '17 5 * * *'
   workflow_dispatch:
+permissions: {}
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Ping
         run: |
           URL=https://njunnxxyidmycxgspybd.supabase.co
           KEY=sb_publishable_z_WF_jwdJPo0_G_gaenMvg_YcBs8GEx
-          curl -sS -o /dev/null -w "auth %{http_code}\n" "$URL/auth/v1/health" -H "apikey: $KEY"
-          curl -sS -o /dev/null -w "rest %{http_code}\n" "$URL/rest/v1/clips?select=id&limit=1" -H "apikey: $KEY"
+          ping() { curl -sS -o /dev/null -w '%{http_code}' --max-time 30 --retry 4 --retry-delay 20 --retry-all-errors "$1" -H "apikey: $KEY" || true; }
+          a=$(ping "$URL/auth/v1/health"); r=$(ping "$URL/rest/v1/clips?select=id&limit=1")
+          echo "auth $a, rest $r"
+          # rest må gerne svare 401/403 (nøglen giver ikke adgang til klip), bare databasen svarer
+          case "$a" in 200) ;; *) echo "::error::Supabase svarer ikke (auth $a). Er projektet sat på pause?"; exit 1;; esac
+          case "$r" in 200|401|403) ;; *) echo "::error::Databasen svarer ikke (rest $r)"; exit 1;; esac
