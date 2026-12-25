@@ -3331,11 +3331,11 @@ function asSkeleton() {
           <button id="asUndo" disabled>${ic('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>')}<span>Fortryd</span></button>
           <div class="seg" id="asSpeed" role="group" aria-label="Hastighed"><button data-r="1">1×</button><button data-r="0.5">0,5×</button><button data-r="0.25">0,25×</button></div>
         </div>
-        <div id="asRec" class="asRec" role="status" hidden></div>
+        <div id="asFo" class="asFo" role="status" hidden></div><div id="asRec" class="asRec" role="status" hidden></div>
       </div>
       <div class="asSide">
         <div class="asAct"><button id="asSame"></button><button id="asDel" class="bad" aria-label="Slet klippet, det er ikke et spring">${ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>')}Slet klip</button></div>
-        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype …')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div><p id="asFo" class="asRec" role="status" hidden></p><div id="asChips" class="asChips" role="group" aria-label="Springtyper, der passer med antal saltoer"></div><p id="asWarn" class="asWarn" role="status" hidden></p>
+        <div class="asType"><select id="asType" aria-label="Springtype, bliver stående til de næste klip">${typeOpts(asType, 'Springtype …')}</select><div class="seg" id="asLand" role="group" aria-label="Landing">${[1, 2, 3].map((l) => `<button data-l="${l}">${LAND[l]}</button>`).join('')}</div></div><div id="asChips" class="asChips" role="group" aria-label="Springtyper, der passer med antal saltoer"></div><p id="asWarn" class="asWarn" role="status" hidden></p>
         <h3 class="asH">Forslag <small class="muted" id="asSugS">ud fra rækkefølgen</small></h3><div id="asSug" class="asGrid sug"></div>
         <h3 class="asH" id="asRestH">Gymnaster <small class="muted">tryk på navnet til sidst</small></h3><div id="asRest" class="asGrid"></div>
       </div>
@@ -3480,7 +3480,7 @@ const asOwn = (c, k) => !asF || (asTouch === c.id && asTK[k]);
 const asKeepT = (c) => (!asOwn(c, 't') && asF.t && asT === asF.t ? jumps[c.id]?.t || '' : asT), asKeepL = (c) => (!asOwn(c, 'l') && asF.l && asLandV === asF.l ? jumps[c.id]?.l || 0 : asLandV);
 function asFoUpd() {
   const c = asQ?.q[asQ.i], el = $('asFo'); if (!el) return; const on = !!(c && asF && ((asF.t && !asOwn(c, 't')) || (asF.l && !asOwn(c, 'l'))));
-  el.hidden = !on; if (on) el.innerHTML = `<span>Foreslået af appen: <b>${esc(foTxt({ t: asOwn(c, 't') ? '' : asF.t, l: asOwn(c, 'l') ? 0 : asF.l }))}</b></span><button class="ghost">Godkend</button>`;
+  el.hidden = !on; if (on) el.innerHTML = `<span>Foreslået af appen: <b>${esc(foTxt({ t: asOwn(c, 't') ? '' : asF.t, l: asOwn(c, 'l') ? 0 : asF.l }))}</b></span><button>Godkend</button>`;
   if (on) el.querySelector('button').onclick = () => { asTouched('t'); asTouched('l'); asFoUpd(); };
 }
 function asPick(g) {

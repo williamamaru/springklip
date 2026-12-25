@@ -711,6 +711,11 @@ mark,.warn{border-radius:5px}
 @media (min-width:701px) and (max-width:1000px){.colh{grid-template-columns:160px 176px 112px minmax(0,1fr) 56px auto}#clipsWrap .clip{grid-template-columns:160px minmax(0,1fr)}}
 @media (max-width:700px){#clipsWrap .clip{grid-template-columns:128px minmax(0,1fr)}.colh{display:none}.logo::before{width:24px;height:18px}.asNav>button{padding:0 4px}.asNav{gap:6px}.gl,.sec{border-radius:14px}}
 .clip .meta .sugOk{order:9;grid-column:1/-1;font-size:var(--fs-s)}.bd{border-radius:4px;overflow:hidden}
+/* appens forslag til springtype og landing: fast plads under videoen, så navnene ikke flytter sig */
+.asFo{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s2);padding:2px 2px 2px var(--s3);background:var(--glass-2);border:1px solid var(--glass-line);border-radius:var(--r-ctl);font-size:var(--fs-s)}
+.asFo[hidden]{display:flex!important;visibility:hidden}.asFo span{line-height:1.2}.asFo button{flex:none}
+@media (min-width:701px){.bar .play{flex:1 1 calc(100% - 150px)}.bar .rec,#layoutSeg,.bar .dly{order:1}.bar .grp.more{order:2}}
+@media (max-width:700px){.bar .rec{flex-wrap:wrap}.bar .rec #presetSel{flex:1 1 40%}}
 </style>
 </head>
 <body>
