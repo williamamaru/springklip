@@ -1119,6 +1119,7 @@ function toNorm(e) {
 }
 
 // ---------- Springgenkendelse ----------
+const felt = window.Felt ? new window.Felt.Motor() : null; // felt.js: felter lært af prøvespring
 let prevMot = null, motAbove = 0, active = null, lastAbove = 0, camCalmUntil = 0;
 // Person tæt på kameraet (går forbi iPad'en, bærer noget): én stor klat bevægelse, der rører billedets kant
 // (siden eller bunden) og er høj, eller en stor del af billedet, der har ændret sig på et halvt sekund.
@@ -1165,6 +1166,7 @@ function motion(t) {
   for (let k = 0; k < g.length; k++) if (Math.abs(g[k] - prevMot[k]) > 26) { diff[k] = 1; allCh++; }
   prevMot = g;
   const near = nearCheck(t, g, diff);
+  if (felt) felt.billede(t, g, allCh / g.length > 0.45);
   // højeste andel bevægelse i et af felterne (hvert felt måles for sig, så et lille felt ikke drukner)
   let frac = 0, inCh = 0, inN = 0;
   for (const z of preset().zones) {
@@ -1172,7 +1174,7 @@ function motion(t) {
     const x0 = Math.floor(z.x0 * MOT_W), x1 = Math.ceil(z.x1 * MOT_W), y0 = Math.floor(z.y0 * MOT_H), y1 = Math.ceil(z.y1 * MOT_H);
     let ch = 0, n = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { n++; ch += diff[y * MOT_W + x]; }
-    if (n) frac = Math.max(frac, (ch / n) * 100);
+    if (n && !(felt && felt.egen(z))) frac = Math.max(frac, (ch / n) * 100);
     if (n) detSet(z, ch / n * 100 / S.sens);
     inCh += ch; inN += n;
   }
@@ -1183,7 +1185,8 @@ function motion(t) {
     for (let j = 0; j < L.idx.length; j++) inCh += diff[L.idx[j]];
     inN += L.idx.length;
   }
-  const global = (allCh / g.length) * 100;
+  const global = (allCh / g.length) * 100, feltHvil = global > 45 || t < camCalmUntil || S.clipOn === false || ci.open;
+  if (felt && feltHvil) felt.hvil();
   // bevægelse uden for luftfelterne: en person tæt på kameraet (går forbi, bærer en måtte) fylder meget af billedet
   const outside = g.length - inN > 0 ? (Math.max(0, allCh - inCh) / (g.length - inN)) * 100 : 0;
   const th = S.sens;
@@ -1202,6 +1205,11 @@ function motion(t) {
   }
   const passing = t < nearUntil; // nogen går tæt forbi kameraet: bevægelsen i felterne er dem
   laneStep(t, diff, passing);
+  if (felt) preset().zones.forEach((z, k, l) => { // felter lært af prøvespring: kun bevægelse, der følger prøvespringets bane, tæller
+    if (!felt.egen(z)) return;
+    const r = felt.trin(z, t, diff, S.sens, passing);
+    if (r) { lastMove = now(); newSpring(r.a, r.b, { key: 'felt' + k, d: l.length > 1 ? `${preset().name} · ${z.navn || k + 1}` : preset().name, near: z.type === 'lane' ? { x: (z.pts[2].x + z.pts[3].x) / 2, y: (z.pts[2].y + z.pts[3].y) / 2 } : null }); detFlash(z); }
+  });
   if (passing) { active = null; motAbove = 0; return; }
   const above = frac > th;
   if (above) lastMove = now();
@@ -1304,7 +1312,7 @@ function laneStep(t, diff, passing) {
   const zs = preset().zones, lanes = zs.filter((z) => z.type === 'lane');
   lanes.forEach((z, k) => {
     const L = laneMask(z);
-    if (!L.idx.length) return;
+    if (!L.idx.length || (felt && felt.egen(z))) return;
     let n = 0, su = 0, sx2 = 0, sy2 = 0;
     for (let j = 0; j < L.idx.length; j++) if (diff[L.idx[j]]) { n++; su += L.u[j]; sx2 += L.xs[j]; sy2 += L.ys[j]; }
     detSet(z, (n / L.idx.length) * 100 / LANE.sens);
@@ -4726,6 +4734,12 @@ juLoad();
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const o = open(); if (o.length) { e.preventDefault(); o[0][1](); } });
 })();
 
+// ---------- Opsæt felt (felt.js) ----------
+const feltUI = felt && window.Felt.start({ stage: $('stage'), knap: $('feltBtn'), cam, S, preset, motor: felt, toast, laas: trainerGate, plads: (w, h) => fitRect(w, h), spejl: () => S.facing === 'user', koerer: () => running && !ci.open && !ci.front, optaget: () => zoneMode,
+  live: (on) => { zoneMode = on; zoneEdit = on ? [] : null; lanePts = []; if (on) { $('zoneHelp').hidden = true; wake(); } }, tegnSelv: openZoneEdit,
+  gem: () => { save(); syncPresetUI(); active = null; setRec(); }, klar: (p) => toast(`${p.name}: feltet er i brug`) });
+if (feltUI) $('feltBtn').onclick = () => (running ? trainerGate(() => feltUI.aabn()) : feltUI.aabn()); else $('feltBtn').hidden = true;
+
 // til test (findes ikke på den udgivne side)
-if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__springklip = { tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fl: { read: flRead, find: flFind, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__springklip = { felt, feltUI, tj: { mem: tjMem, read: tjRead, get: tjGet, sim: tjSim }, jumps: () => jumps, juSync, maal: () => maal, fl: { read: flRead, find: flFind, judge: flJudge }, fps: FQ, capFps, bufferSec, motT: () => motHist.map((m) => m.t), tagHist: () => tagHist.length, clipQ: () => clipQ.length, cloud: { upload: cloudUpload, retry: cloudRetry, del: delAny, setG: setClipG, all: allClips }, todayCount: () => todayCount, fsOn, fsOff, draw: { state: () => ({ on: dw.on, coach: dw.coach, tool: dw.tool, shapes: dw.shapes, cur: dw.cur, r: dw.r, hidden: dw.cv.hidden }), angle: dwAngle, tilt: dwTilt }, ci: { cam: () => ci.camOp, calm: () => camCalmUntil - now(), open: ciOpen, close: ciClose, state: () => ci, data: ciData, assign: ciAssign, seen: ciSeen, pick: ciPick, read: ciOnRead, tagToG }, openClip, prevClip, setPool: (p) => { clipPool = p; }, springs: () => springs, getClip, openCompare, holdStart, holdStop, hold, startCamera, newSpring, now, perfText, resetLags, pv, viewT, shownT, edge, drags, big: () => big, setBig, st: () => ({ ENG, ring, vs, H, HP, lags: pv.map((_, i) => now() - viewT(i)), S, laneT, laneMask, preset: preset() }), listClips, S, log, shown: () => (vs[0].cur ? vs[0].cur.t : null), ringStats: () => { const d = ring.slice(-150).map((f, i, a) => (i ? f.t - a[i - 1].t : 0)).slice(1); const m = d.reduce((x, y) => x + y, 0) / d.length; return { fps: Math.round(10 / m) / 10, max_gap_ms: Math.round(Math.max(...d) * 1000) }; } };
 }
