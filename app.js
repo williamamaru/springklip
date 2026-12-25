@@ -1403,7 +1403,7 @@ function newSpring(start, end, opt = {}) {
 
 // ---------- Nummerskilte ----------
 let worker = null, tagBusy = false, lastTag = 0, tagKind = 'spring', tagReq = null, tagSent = 0;
-try { worker = new Worker('worker.js?v=20261225040000'); } catch { worker = null; }
+try { worker = new Worker('worker.js?v=20261225110000'); } catch { worker = null; }
 const TAG_WINDOW = 4.0;
 // Skiltet vises ofte lige efter landingen, mens gymnasten stadig bevæger sig, dvs. før springet er registreret som slut.
 // Derfor læses der løbende, så længe der er bevægelse i felterne, og læsningerne huskes et stykke tid,
@@ -4133,7 +4133,7 @@ addEventListener('storage', (e) => {
 });
 
 // Ny version: GitHub gemmer siden i op til 10 minutter. Siden tjekker selv og tilbyder at opdatere.
-const APP_VERSION = '20261225040000';
+const APP_VERSION = '20261225110000';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
@@ -4473,7 +4473,7 @@ let flW = null, flN = 0; const flJobs = new Map();
 function flRun(k, G, T) {
   return new Promise((res, rej) => {
     if (!flW) {
-      const w = flW = new Worker('flight.js?v=20261225040000');
+      const w = flW = new Worker('flight.js?v=20261225110000');
       w.onmessage = (e) => { const j = flJobs.get(e.data.id); if (!j) return; flJobs.delete(e.data.id); clearTimeout(j.t); if (e.data.err) j.rej(new Error(e.data.err)); else j.res(e.data.r); };
       w.onerror = () => { w.terminate(); if (flW === w) flW = null; [...flJobs.values()].forEach((j) => { clearTimeout(j.t); j.rej(new Error('beregningen gik i stå')); }); flJobs.clear(); };
     }
@@ -4484,7 +4484,7 @@ function flRun(k, G, T) {
 const flFind = (G, T) => flRun('find', G, T), flJudge = (G, T) => flRun('judge', G, T), flSpring = (G, T) => flRun('spring', G, T);
 // Automatisk gennemgang: ét klip ad gangen, når Klip eller Analyse er fremme, kameraet er slukket, og ingen rører skærmen.
 // Den startes af en træner, men kører færdig bag låsen: kodeskærmen viser kun, hvor langt den er.
-const AR_V = 3; // stiger, når metoden bliver bedre: klip i "Skal tjekkes" gennemgås så én gang til
+const AR_V = 4; // stiger, når metoden bliver bedre: klip i "Skal tjekkes" gennemgås så én gang til
 const ar = { wl: null, busy: false, left: 0, tot: 0, skip: new Set() };
 const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
 const arNeed = (c) => c.g !== TEAM && !juNo(c.id) && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h) || (!fo[c.id] && !(jumps[c.id].t && jumps[c.id].l)));
@@ -4781,7 +4781,8 @@ function juBar() {
 }
 // ---------- Forslag: springtype og landing, som appen selv har regnet ud (spring.js) ----------
 // Kun få målte tal pr. klip gemmes, og kun på denne enhed. Et forslag bliver først til springdata, når en træner godkender eller retter det.
-const FO_KEY = 'springklip.forslag';
+const FO_KEY = 'springklip.forslag4'; // nyt navn, når metoden ændres: så gennemgås klippene igen
+try { localStorage.removeItem('springklip.forslag'); } catch {}
 let fo = {};
 try { const o = JSON.parse(localStorage.getItem(FO_KEY) || '{}'); if (o && typeof o === 'object') for (const [k, m] of Object.entries(o)) if (m && +m.w > Date.now() - JU_KEEP) fo[k] = m; } catch { fo = {}; }
 function foPut(id, m) { if (!m) return; fo[id] = { ...m, w: Date.now() }; try { localStorage.setItem(FO_KEY, JSON.stringify(fo)); } catch { /* fuldt lager: forslaget gælder, til siden lukkes */ } }

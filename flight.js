@@ -1,4 +1,4 @@
-importScripts('spring.js?v=20261225040000');
+importScripts('spring.js?v=20261225110000');
 // Finder springet i billederne og tæller saltoer. Regner i baggrunden, så siden ikke fryser imens.
 const FL = { w: 480, h: 270, max: 210, near: 7, tries: 1500000 };
 const median = (l) => { if (!l.length) return 0; const a = [...l].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -87,5 +87,13 @@ function flJudge(G, T) {
   return { e: 1, n: ok ? n : 0, h: ok ? (s.form >= 3.6 ? 1 : s.form <= 2.15 ? 2 : 3) : 0 };
 }
 // saltoer, stilling, landing og luftid (spring.js). e, n, h som før, så resten af siden er uændret. n = 0: ikke sikkert nok til at stå alene
-function flSpring(G, T) { const m = spMeasure((spFind(flPrep(G, T)) || [])[0]); return m.ok ? { e: 1, n: m.pn >= SP.auto ? m.n : 0, h: m.h === 1 || m.h === 2 ? m.h : 3, m } : { e: 2, n: 0, h: 0, m }; }
+// Efterprøvet på 6 rigtige spring med facit (25/12): flJudge talte saltoer rigtigt i 5 og sagde "ved ikke" i 1. spring.js var sikker i 3, hvoraf 1 var
+// forkert, og dens bedste bud på landing passede kun i 2 af 5. Derfor afgør flJudge tallet, og landingen bliver målt (lf), men ikke foreslået.
+function flSpring(G, T) {
+  const j = flJudge(G, T) || { e: 2, n: 0, h: 0 }, m = spMeasure((spFind(flPrep(G, T)) || [])[0]);
+  delete m.l; delete m.lp;
+  if (j.n) { if (m.n !== j.n || !m.ok) { delete m.a; delete m.b; delete m.air; } Object.assign(m, { ok: 1, n: j.n, pn: 0.97, h: j.h }); delete m.why; return { e: 1, n: j.n, h: j.h, m }; }
+  if (m.ok) m.pn = Math.min(m.pn, 0.6); // ikke bekræftet: giver højst bud, aldrig et tal
+  return { e: j.e, n: 0, h: j.h || 0, m };
+}
 onmessage = (e) => { const { id, k, G, T } = e.data; let r = null; try { r = k === 'find' ? flFind(G, T) : k === 'spring' ? flSpring(G, T) : flJudge(G, T); if (r) r = JSON.parse(JSON.stringify(r)); } catch (x) { postMessage({ id, err: String(x) }); return; } postMessage({ id, r }); };
