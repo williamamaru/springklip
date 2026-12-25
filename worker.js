@@ -1,13 +1,26 @@
 // Læser nummerskilte (ArUco 4x4) i et billede. Kører i baggrunden, så live-billedet ikke hakker.
-importScripts('lib/cv.js', 'lib/aruco.js?v=20261222080000', 'lib/aruco_4x4_1000.js');
+importScripts('lib/cv.js', 'lib/aruco.js?v=20261222080000', 'lib/aruco_4x4_1000.js', 'baand.js?v=20261222080000');
 
 const detector = new AR.Detector({ dictionaryName: 'ARUCO_4X4_1000', maxHammingDistance: 0 });
 
 let oc = null, ox = null;
+// Bånd (prøve): læs kun i de lodrette striber af billedet, hvor noget har bevæget sig de seneste 2,5 s.
+// Så koster det mindre, og stillestående måtter og linjer bliver ikke taget for et bånd.
+let bdPrev = null, bdMov = null;
+function bandCols(data, w, h, t) {
+  const n = Math.ceil(w / 16), gw = w >> 3, gh = h >> 3, g = new Uint8Array(gw * gh), cnt = new Uint16Array(n);
+  for (let y = 0, k = 0; y < gh; y++) for (let x = 0; x < gw; x++, k++) { const i = (y * 8 * w + x * 8) * 4; g[k] = (data[i] + 2 * data[i + 1] + data[i + 2]) >> 2; if (bdPrev && bdPrev.length === g.length && Math.abs(g[k] - bdPrev[k]) > 22) cnt[x >> 1]++; }
+  if (!bdMov || bdMov.length !== n) bdMov = new Float64Array(n).fill(-1e9);
+  bdPrev = g;
+  for (let i = 0; i < n; i++) { if (bdMov[i] > t + 1) bdMov[i] = -1e9; if (cnt[i] >= 3) bdMov[i] = t; }
+  const cols = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (t - bdMov[i] < 2.5) for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) cols[j] = 1;
+  return cols;
+}
 onmessage = (e) => {
   let { w, h } = e.data;
-  const { buf, bmp, mw, t, maxId, ci } = e.data;
-  let found = [], bw = 0, bh = 0;
+  const { buf, bmp, mw, t, maxId, ci, bd } = e.data;
+  let found = [], bw = 0, bh = 0, bands = null;
   try {
     let data;
     if (bmp) {
@@ -21,6 +34,12 @@ onmessage = (e) => {
       bmp.close();
       data = ox.getImageData(0, 0, w, h).data;
     } else data = new Uint8ClampedArray(buf);
+    if (bd && !ci) { // springlæsning med bånd: kun bånd, ikke skilte (de to tager for lang tid sammen)
+      bands = [];
+      const cols = bandCols(data, w, h, t);
+      if (cols.includes(1)) bands = Baand.read({ width: w, height: h, data }, { hMin: Math.max(3.5, w / 480), hMax: w / 90, step: 2, cols }).map((m) => ({ id: m.id, x: m.x / w, y: m.y / h, h: m.h }));
+      postMessage({ t, found, bands, dim: `${w}x${h}` }); return;
+    }
     let markers;
     if (ci) {
       // kun indtjekning: ingen "for tæt på"-sortering (smal hvid kant kasserede ellers selve skiltet), og spejlet reserve
@@ -57,6 +76,8 @@ onmessage = (e) => {
         }
         return { id: m.id, size: per / 4, x: (c[0].x + c[2].x) / 2 / w, y: (c[0].y + c[2].y) / 2 / h };
       });
+    // indtjekning med bånd: båndet holdes tæt på kameraet. Bånd 7 meldes som 107, så det ikke forveksles med skilt 7.
+    if (ci && bd) found.push(...Baand.read({ width: w, height: h, data }, { hMin: 9, hMax: 70, step: 3 }).map((m) => ({ id: 100 + m.id, size: m.h * 5, x: m.x / w, y: m.y / h })));
     if (ci) {
       const best = {}; for (const m of found) if (!best[m.id] || m.size > best[m.id].size) best[m.id] = m;
       found = Object.values(best).filter((m) => m.size >= 0.04 * w).sort((a, b) => b.size - a.size); // mindre end 4 % af bredden: fejlfund
@@ -65,7 +86,7 @@ onmessage = (e) => {
       if (B) found = found.filter((m) => m === B || Math.hypot((m.x - B.x) * w, (m.y - B.y) * h) > B.size * 0.6);
     }
   } catch (err) {
-    found = [];
+    found = []; if (bd && !ci) bands = [];
   }
-  postMessage({ t, found, dim: `${w}x${h}` + (bw ? ` (billede ${bw}x${bh})` : '') });
+  postMessage({ t, found, bands, dim: `${w}x${h}` + (bw ? ` (billede ${bw}x${bh})` : '') });
 };

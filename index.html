@@ -248,6 +248,13 @@ h2{font-size:var(--fs-xl);margin:0 0 var(--s2)}
 .clip .who{font-size:var(--fs-l);font-weight:800;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clip .who.unk{color:var(--acc)}
 .clip .who small{font-size:var(--fs-xs);font-weight:600;color:var(--muted)}
+/* bånd (prøve) */
+.clip .meta .sugOk{justify-self:stretch;min-height:44px;font-size:var(--fs-xs);white-space:normal;display:flex;justify-content:space-between;gap:var(--s2);text-align:left}
+.bdList{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:var(--s2)}
+.sec .bdList label{display:flex;align-items:center;gap:var(--s3);margin:0}
+.bdList span{flex:1;min-width:0}.bdList small{display:block;color:var(--muted);font-size:14px;font-weight:400}.sec .bdList select{width:auto;max-width:130px}
+.bd{display:flex;flex-direction:column;width:26px;border:1px solid var(--line-2);flex:none}.bd u{height:8px;text-decoration:none}
+.bdW{background:#f4f4f0}.bdR{background:#c9333a}.bdY{background:#e6c93a}.bdG{background:#2f8c52}.bdB{background:#2a52ab}.bdK{background:#2b2b2e}
 .clip .meta .tag{justify-self:start;padding:2px var(--s2);border:1px solid var(--line-2);border-radius:6px;font-size:var(--fs-xs);font-weight:700;color:var(--ink-2)}
 .row.filt{margin-top:var(--s3);gap:var(--s3)}
 .row.filt select{width:auto;min-width:200px;flex:0 1 260px}
@@ -778,6 +785,7 @@ button.asN.team b{font-size:var(--fs-m)}
 
 <script src="lib/supabase.js?v=2.119.0"></script>
 <script src="lib/mp4-muxer.js?v=5.2.2"></script>
+<script src="baand.js?v=20261222080000"></script>
 <script src="app.js?v=20261222080000"></script>
 </body>
 </html>
