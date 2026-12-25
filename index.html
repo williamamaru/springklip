@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0b4a99">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,14 +14,12 @@
 <title>Springklip</title>
 <script src="tema.js"></script>
 <style>
-/* Springklip: designsystem "Protokollen".
-   En sikker stævneprotokol: hvide flader, streger, rækker og smalle, tydelige tal. Videoen er det eneste mørke på siden.
-   Blå = handling. Gul overstregning = mangler noget eller afviger. Rød = optager. Grøn = gemt/i orden.
-   Ingen skygger på flader, ingen farveovergange, 4 px hjørner. Overgange højst 120 ms. Skrift: Calibri. Enheder uden Calibri (fx iPad) bruger Carlito (OFL) i fonts/, som har samme bredder. */
-@font-face{font-family:Carlito;font-weight:400;font-display:swap;src:url(fonts/carlito-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:Carlito;font-weight:700;font-display:swap;src:url(fonts/carlito-latin-700-normal.woff2) format("woff2")}
+/* Springklip: designsystem "Halgulvet".
+   Et lyst halgulv med tumblebane og opstregning ligger bag alle sider; paneler er matteret glas ovenpå.
+   Tekst og lister ligger på tætte flader, så de altid kan læses. Over videoen bruges ingen sløring (den koster billeder på iPad).
+   Blå = handling. Gul = mangler noget eller afviger. Rød = optager. Grøn = gemt/i orden. Skrift: Arial. */
 :root{
-  --bg:#edf0f2;        /* sidens bund */
+  --bg:#e6eff7;        /* sidens bund */
   --panel:#ffffff;     /* flader, tabeller, bjælker */
   --raise:#ffffff;     /* knapper */
   --raise-2:#e3e8ec;   /* knap under pegefeltet, valgt træning */
@@ -31,22 +29,24 @@
   --ink:#13212e;       /* tekst */
   --ink-2:#33434f;     /* brødtekst */
   --muted:#526270;     /* hjælpetekst, mindst 4,5:1 på bg og panel */
-  --acc:#0b4f9e;       /* handling (tumblebanens blå) */
-  --acc-hi:#083f80;    /* under pegefeltet */
+  --acc:#0a57b5;       /* handling (tumblebanens blå) */
+  --acc-hi:#084691;    /* under pegefeltet */
   --acc-ink:#ffffff;
   --mark:#ffe169;      /* overstregning: mangler navn, skal tjekkes */
   --mark-ink:#13212e;
   --rec:#c8281e;--rec-ink:#ffffff;
   --ok:#197348;--bad:#b3261e;
   --stage:#0c1116;     /* kun bag video */
-  --font:Calibri,Carlito,"Segoe UI",Arial,sans-serif;
+  --font:Arial,Helvetica,sans-serif;
   --font-t:var(--font);
-  --fs-xs:15px;--fs-s:17px;--fs-m:19px;--fs-l:22px;--fs-xl:30px;--fs-xxl:36px;
+  --fs-xs:14px;--fs-s:15px;--fs-m:17px;--fs-l:20px;--fs-xl:28px;--fs-xxl:34px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
-  --r-ctl:4px;--r-box:4px;--hit:44px;
+  --r-ctl:9px;--r-box:16px;--hit:44px;
   --shadow:0 4px 16px rgb(19 33 46 / .28);  /* kun det, der ligger oven på noget andet */
   --sel:#dfe9f4;--bar:#9db9d8;--l2:#5b87b8;  /* valgt række, søjler, skridt */
   --tip:#13212e;--tip-ink:#ffffff;            /* beskeder oven på siden */
+  --floor:url(icons/gulv-lys.svg);--veil:rgb(230 239 247 / .5);--top:#0b4a99;--top-ink:#ffffff;--top-mut:#c9ddf5;
+  --glass:rgb(255 255 255 / .66);--glass-2:rgb(255 255 255 / .9);--glass-line:rgb(255 255 255 / .95);--lift:0 1px 2px rgb(16 50 90 / .10),0 10px 28px rgb(16 50 90 / .13);
   --t:120ms ease-out;
   font:var(--fs-m)/1.45 var(--font);color-scheme:light;-webkit-text-size-adjust:100%;
 }
@@ -59,6 +59,8 @@
   --rec:#e0473c;--ok:#62cf98;--bad:#ff9a90;
   --stage:#050a10;--shadow:0 4px 18px rgb(0 0 0 / .55);
   --sel:#21405f;--bar:#4d7eb0;--l2:#6ea3da;--tip:#f1f5f9;--tip-ink:#13212e;
+  --floor:url(icons/gulv-moerk.svg);--veil:rgb(13 26 39 / .45);--top:#0f2f55;--top-ink:#ffffff;--top-mut:#b4cbe4;
+  --glass:rgb(20 40 60 / .66);--glass-2:rgb(20 37 54 / .92);--glass-line:rgb(150 190 230 / .28);--lift:0 10px 28px rgb(0 0 0 / .35);
   color-scheme:dark;
 }
 *{box-sizing:border-box;min-width:0}
@@ -483,7 +485,7 @@ td:last-child{text-align:right;width:1%;white-space:nowrap}
 .asLoad{position:absolute;inset:auto 0 0 0;padding:var(--s2);text-align:center;font-size:var(--fs-s);font-weight:600;color:#fff;background:rgb(0 0 0 / .6)}
 #asTap{position:absolute;inset:0;touch-action:pan-y}
 .asNav{margin-top:var(--s2);flex-wrap:nowrap}
-.asNav>button{flex:1 1 0;padding:0 var(--s2);white-space:nowrap}.asNav #asUndo span{overflow:hidden;text-overflow:ellipsis}
+.asNav>button{flex:1 1 auto;font-size:var(--fs-s);padding:0 var(--s2);white-space:nowrap}.asNav #asUndo span{overflow:hidden;text-overflow:ellipsis}
 .asNav .seg{display:flex;flex:none}
 .asNav .seg button{padding:0 var(--s2);min-width:48px}
 .asAct{display:grid;grid-template-columns:1.3fr 1fr;gap:var(--s2)}
@@ -657,6 +659,49 @@ button.asN.team b{font-size:var(--fs-m)}
 .ciRow{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}.ciRow span{flex:1}
 @media (max-width:700px){.modal.ci .top b{flex:1 1 100%}.ciBody{grid-template-columns:1fr;grid-template-rows:auto auto}.ciMsg{font-size:26px}}
 .daSus,.daSus p,.daSus b{color:var(--mark-ink)}
+/* ---------- halgulv og glas ---------- */
+main{background:linear-gradient(var(--veil),var(--veil)),var(--floor) center/cover no-repeat,var(--bg)} /* sløret, hvor der arbejdes; fuld styrke på startsiden */
+header{background:var(--top);border-bottom:0;color:var(--top-ink);position:relative;z-index:5}
+.logo::before{content:"";width:30px;height:22px;flex:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 22' fill='none' stroke-linecap='round'%3E%3Cpath d='M2 16C6 1 20 1 25 15' stroke='%23ffe169' stroke-width='3.4'/%3E%3Cpath d='M16 20h12' stroke='%23fff' stroke-width='3.4'/%3E%3C/svg%3E") center/contain no-repeat}
+nav button,nav button:hover{color:var(--top-mut)}nav button:hover{color:var(--top-ink)}
+nav button.on,nav button.on:hover{color:var(--top-ink)}
+nav button.on::after{height:4px;background:var(--mark)}
+nav button:focus-visible{outline-color:var(--top-ink);outline-offset:-3px}
+.status,.status .long{color:var(--top-ink)}.status .long{color:var(--top-mut)}
+.dot{background:var(--top-mut)}.dot.on{background:#ff5a4d;box-shadow:0 0 0 3px rgb(255 255 255 / .9)}
+.startbox{background:var(--floor) center/cover no-repeat,var(--bg)}
+.gl,.sec,.startbox .card,.empty,.trains button,.asRec{background:var(--glass);border-color:var(--glass-line);box-shadow:var(--lift)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .gl,.sec,.startbox .card,.empty,.trains button,.selBar{-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5)}
+  .daFil.gl,.daKs .gl,.daSus{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--glass:var(--glass-2)}}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){:root,:root[data-tema=moerk]{--glass:var(--panel);--glass-2:var(--panel);--floor:none}}
+.startbox .card{border-radius:22px}
+/* tætte flader: lister og tabeller med meget tekst */
+#clipsWrap .grid{background:var(--glass-2);border-color:var(--glass-line);border-radius:var(--r-box);box-shadow:var(--lift);overflow:hidden}
+.daKs{background:var(--line);border-color:var(--glass-line);border-radius:var(--r-box);overflow:hidden;box-shadow:var(--lift)}.daKs .gl{background:var(--glass-2);box-shadow:none}
+.daK b{color:var(--acc);font-size:34px}
+.daFil.gl{background:none;box-shadow:none}
+.daSus{background:var(--mark);border-color:var(--mark);border-radius:var(--r-box);box-shadow:var(--lift)}
+.daMat tr>th:first-child{background:var(--glass-2)}.daMat td{border-radius:6px!important}
+.daCol i{border-radius:6px 6px 0 0}
+.selBar{background:var(--glass-2);border-color:var(--glass-line)}
+.asStick{background:none}.asRec{border-left-color:var(--ok);border-radius:var(--r-ctl)}
+.asVid{box-shadow:var(--lift)}
+@media (orientation:portrait),(max-width:899px){.asStick{background:var(--glass);border-radius:var(--r-box);padding:var(--s2);margin:0 calc(-1 * var(--s2));-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}}
+.trains button[aria-pressed=true],.trains button[aria-pressed=true]:hover{background:var(--acc);border-color:var(--acc);box-shadow:var(--lift);color:var(--acc-ink)}.trains button[aria-pressed=true] :is(span,small):not(em){color:inherit}.trains button em{border-radius:5px}
+.trains{padding-bottom:var(--s4);margin-bottom:calc(-1 * var(--s2))}
+#stBadge,.toast,.pvT{border-radius:var(--r-ctl)}
+mark,.warn{border-radius:5px}
+#clipsWrap .clip,.colh{grid-template-columns:184px minmax(0,1fr)}.colh{grid-template-columns:184px 220px 124px minmax(0,1fr) 76px auto}
+#clipsWrap .clip button.thumb{overflow:hidden;transition:filter var(--t)}
+@media (hover:hover){#clipsWrap .clip:not(.sel):hover{background:var(--sel)}button.acc:not(:disabled):hover{box-shadow:0 4px 14px rgb(10 87 181 / .3)}button.asN:hover{border-color:var(--acc);background:var(--sel)}}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}}
+.view:not(#live):not([hidden])>.wrap{animation:viewIn .2s ease-out}
+.modal.ci{background:var(--bg) var(--floor) center/cover no-repeat}
+@media (min-width:701px) and (max-width:1000px){.colh{grid-template-columns:160px 176px 112px minmax(0,1fr) 56px auto}#clipsWrap .clip{grid-template-columns:160px minmax(0,1fr)}}
+@media (max-width:700px){#clipsWrap .clip{grid-template-columns:128px minmax(0,1fr)}.colh{display:none}.logo::before{width:24px;height:18px}.asNav>button{padding:0 4px}.asNav{gap:6px}.gl,.sec{border-radius:14px}}
 </style>
 </head>
 <body>

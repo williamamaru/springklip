@@ -5,7 +5,7 @@
   const use = () => {
     const v = get(), dark = v === 'moerk' || (v === 'auto' && mq.matches);
     document.documentElement.dataset.tema = dark ? 'moerk' : 'lys';
-    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#142536' : '#ffffff';
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#0f2f55' : '#0b4a99';
   };
   window.springklipTema = { get, set: (v) => { try { localStorage.setItem(KEY, v); } catch {} use(); } };
   mq.addEventListener?.('change', use); addEventListener('storage', (e) => { if (e.key === KEY) use(); });
