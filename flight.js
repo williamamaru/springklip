@@ -1,3 +1,4 @@
+importScripts('spring.js?v=20261222080000');
 // Finder springet i billederne og tæller saltoer. Regner i baggrunden, så siden ikke fryser imens.
 const FL = { w: 480, h: 270, max: 210, near: 7, tries: 1500000 };
 const median = (l) => { if (!l.length) return 0; const a = [...l].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -20,13 +21,14 @@ function flPrep(G, T) { // baggrund og pletter, der bevæger sig
 }
 // Tyngdekraften er den samme overalt, så dens størrelse i billedet (A) fortæller, hvor stor gymnasten er: k = 1 som den 21/12 (A ca. 250).
 // Først søges med grænserne fra den aften. Findes intet, søges der med andre afstande (wide), og så skal pletternes størrelse passe til A.
-function flSearch(P, wide) {
+// all: en liste, der fyldes med de bedste baner på forskellige tidspunkter (spring.js prøver dem alle)
+function flSearch(P, wide, tries = FL.tries, all = null) {
   if (!P) return null;
   const { T, bg, n } = P, { w } = FL, ok = wide ? () => true : (b) => b.c < 4000, by = P.by.map((l) => l.filter(ok)), B = P.B.filter(ok);
   if (B.length < 10) return null;
   // mulberry32: den gamle generator gentog sig selv hurtigt, så kun få baner blev prøvet
   let sd = 12345, best = null; const rnd = (z) => { sd = (sd + 0x6D2B79F5) | 0; let q = Math.imul(sd ^ (sd >>> 15), 1 | sd); q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q; return Math.floor((((q ^ (q >>> 14)) >>> 0) / 4294967296) * z); };
-  for (let it = 0; it < FL.tries; it++) { // tre pletter giver en bane; tæl, hvor mange billeder der passer
+  for (let it = 0; it < tries; it++) { // tre pletter giver en bane; tæl, hvor mange billeder der passer
     const p = B[rnd(B.length)], i2 = p.i + 5 + rnd(10), i3 = i2 + 5 + rnd(10);
     if (i3 >= n || !by[i2].length || !by[i3].length) continue;
     const q = by[i2][rnd(by[i2].length)], e = by[i3][rnd(by[i3].length)], v1 = (q.y - p.y) / (q.t - p.t), v2 = (e.y - q.y) / (e.t - q.t), A = (2 * (v2 - v1)) / (e.t - p.t);
@@ -40,7 +42,10 @@ function flSearch(P, wide) {
     for (let i = q.i, ms = 0; i >= 0 && ms < 3; i--) if (hit(i)) { lo = i; ct++; ms = 0; } else ms++;
     for (let i = q.i + 1, ms = 0; i < n && ms < 3; i++) if (hit(i)) { hi = i; ct++; ms = 0; } else ms++;
     const top = p.t - vy / A; if (top < T[lo] - 0.1 || top > T[hi] || ct < 15 || Math.max(fy(T[lo]), fy(T[hi])) - fy(top) < 40 * k) continue;
-    if (!best || ct > best.ct) best = { k, px: p.x, py: p.y, pt: p.t, vx, vy, A, lo, hi, bg, ct, a: T[lo], b: Math.max(T[hi], 2 * top - T[lo]), x: p.x + vx * (T[hi] - p.t) };
+    const o = all && all.find((z) => Math.abs(z.top - top) < 0.3); if (best && ct <= best.ct && !(all && (!o || ct > o.ct))) continue;
+    const c = { k, px: p.x, py: p.y, pt: p.t, vx, vy, A, lo, hi, bg, ct, top, a: T[lo], b: Math.max(T[hi], 2 * top - T[lo]), x: p.x + vx * (T[hi] - p.t) };
+    if (!best || ct > best.ct) best = c;
+    if (all && (!o || ct > o.ct)) { if (o) all.splice(all.indexOf(o), 1); all.push(c); }
   }
   // rettelserne er fundet på fem spring fra 21/12: banen passer lidt for tidligt ved afsættet og lidt for længe ved landingen
   return best && { a: best.a + 0.08, b: best.x < 27 || best.x > w - 27 ? null : best.b - 0.03, raw: best };
@@ -81,4 +86,6 @@ function flJudge(G, T) {
   const ok = f.b != null && s.q - s.alt >= 0.15 && n >= 1 && n <= 3; // fire er næsten altid en fejltælling
   return { e: 1, n: ok ? n : 0, h: ok ? (s.form >= 3.6 ? 1 : s.form <= 2.15 ? 2 : 3) : 0 };
 }
-onmessage = (e) => { const { id, k, G, T } = e.data; let r = null; try { r = k === 'find' ? flFind(G, T) : flJudge(G, T); if (r) r = JSON.parse(JSON.stringify(r)); } catch (x) { postMessage({ id, err: String(x) }); return; } postMessage({ id, r }); };
+// saltoer, stilling, landing og luftid (spring.js). e, n, h som før, så resten af siden er uændret. n = 0: ikke sikkert nok til at stå alene
+function flSpring(G, T) { const m = spMeasure((spFind(flPrep(G, T)) || [])[0]); return m.ok ? { e: 1, n: m.pn >= SP.auto ? m.n : 0, h: m.h === 1 || m.h === 2 ? m.h : 3, m } : { e: 2, n: 0, h: 0, m }; }
+onmessage = (e) => { const { id, k, G, T } = e.data; let r = null; try { r = k === 'find' ? flFind(G, T) : k === 'spring' ? flSpring(G, T) : flJudge(G, T); if (r) r = JSON.parse(JSON.stringify(r)); } catch (x) { postMessage({ id, err: String(x) }); return; } postMessage({ id, r }); };
