@@ -106,13 +106,15 @@ function db() {
       s.createIndex('g', 'g');
       s.createIndex('at', 'at');
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    // iPad/iPhone kan lukke forbindelsen, mens appen er i baggrunden: åbn en ny næste gang i stedet for at fejle resten af træningen
+    r.onsuccess = () => { r.result.onclose = () => { dbp = null; }; res(r.result); };
+    r.onerror = () => { dbp = null; rej(r.error); };
   });
   return dbp;
 }
 async function tx(mode, fn) {
-  const d = await db();
+  let d = await db();
+  try { d.transaction('clips', 'readonly'); } catch { dbp = null; try { d.close(); } catch {} d = await db(); } // forbindelsen er død: én ny
   return new Promise((res, rej) => {
     const t = d.transaction('clips', mode);
     const st = t.objectStore('clips');
@@ -127,7 +129,17 @@ async function tx(mode, fn) {
 const STORE_FULL = 'Kunne ikke gemme klippet: lageret er fuldt';
 const saveErrMsg = (e) => (!e || /quota|abort/i.test(`${e.name} ${e.message}`) ? STORE_FULL : 'Kunne ikke gemme klippet');
 const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const putClip = (c) => tx('readwrite', (s) => s.put(c));
+let storeFull = false; // vises i mærket på Live, til der igen er gemt et klip
+async function putClip(c) {
+  const put = () => tx('readwrite', (s) => s.put(c));
+  try { await put(); storeFull = false; }
+  catch (e) {
+    if (saveErrMsg(e) !== STORE_FULL) throw e;
+    // fuldt: smid kopierne af skyklip ud (de kan hentes igen) og prøv én gang til. Optagelser på enheden røres ikke.
+    await kcTx('v', 'readwrite', (st) => st.clear());
+    try { await put(); storeFull = false; } catch (e2) { storeFull = true; setRec(); throw e2; }
+  }
+}
 const delClip = (id) => tx('readwrite', (s) => s.delete(id));
 const getClip = (id) => tx('readonly', (s) => reqP(s.get(id)));
 async function listClips(filterG) {
@@ -143,6 +155,7 @@ async function pruneOld() {
   const lim = Date.now() - S.keepDays * 864e5;
   const old = (await listClips()).filter((c) => c.at < lim);
   for (const c of old) await delClip(c.id);
+  await kcPrune();
 }
 
 // ---------- Kamera og ringbuffer ----------
@@ -233,7 +246,8 @@ async function startCamera0(file) {
   if (camLost && !file && ENG === eng0) { prevMot = null; active = null; motAbove = 0; lastCap = -1e9; lastTag = -1e9; tagBusy = false; tagReq = null; }
   else { ring = []; H.kt = -1e9; prevMot = null; resetSpringState(); }
   camLost = false;
-  running = true;
+  running = true; frameAt = performance.now();
+  try { navigator.storage?.persist?.().catch(() => {}); } catch {} // bed browseren om ikke selv at rydde klippene
   FQ.bad = 0;
   $('startBox').hidden = true;
   resetLags();
@@ -385,7 +399,13 @@ function addFrame(t, blob, extra) {
   if (f.data) while (i > 0 && i < ring.length && !ring[i].key) i--; // H.264: bufferen skal altid starte med et nøglebillede
   if (i) { for (const old of ring.splice(0, i)) dropDecoded(old); }
 }
+// Kameraet kan gå i stå uden at melde fejl (fx taget af et opkald): så kommer der ingen billeder, og intet bliver gemt
+let frameAt = 0;
+const camStuck = () => running && !!cam.srcObject && !document.hidden && !camSwitching && performance.now() - frameAt > 6000;
+document.addEventListener('visibilitychange', () => { frameAt = performance.now(); });
+setInterval(() => { if (camStuck()) { cam.play().catch(() => {}); setRec(); } }, 3000);
 function onFrame(t) {
+  frameAt = performance.now();
   updCap();
   // frontkameraet (under indtjekning) bruges kun til at læse skilte: ingen billeder i bufferen, ingen spring, ingen klip
   if (ci.front) { maybeReadTags(t); return; }
@@ -1004,13 +1024,18 @@ function openZoneEdit() {
   $('zoneHelp').hidden = false; zonePlace();
 }
 $('presetSel').onchange = (e) => {
-  if (e.target.value === 'new') {
+  const v = e.target.value;
+  // en opstilling uden felt gemmer ingen spring: samme kode som "Klip fra" og "Indstil felter"
+  if (v === 'new' || !S.presets[+v]?.zones.length) { syncPresetUI(); trainerGate(() => presetPick(v)); } else presetPick(v);
+};
+function presetPick(v) {
+  if (v === 'new') {
     zoneBack = S.pi; S.presets.push({ name: `Opstilling ${S.presets.length + 1}`, zones: [] });
     S.pi = S.presets.length - 1;
-  } else S.pi = +e.target.value;
+  } else S.pi = Math.min(+v, S.presets.length - 1);
   save(); syncPresetUI(); prevMot = null; active = null; setRec();
   if (!preset().zones.length) openZoneEdit(); else toast(`Springgenkendelse: ${preset().name}`);
-};
+}
 syncPresetUI();
 // Klip til/fra: under teknik eller opvarmning kan klip slås fra, så der ikke bruges plads.
 // Den forsinkede visning kører videre som normalt.
@@ -1125,8 +1150,8 @@ let prevMot = null, motAbove = 0, active = null, lastAbove = 0, camCalmUntil = 0
 // En gymnast i luftfeltet er lille-til-mellemstor og rører ikke kanten. Mens det står på (og NEAR.hold s efter)
 // tæller bevægelse i felterne ikke. Et spring, der var i gang, beholdes kun, hvis feltet var stille i NEAR.gap s
 // før personen kom, eller personen endnu ikke har nået luftfeltet (kommer ind fra kanten); ellers var det personen selv.
-const NEAR = { cell: 12, cellMin: 0.08, rows: 6, cells: 10, occ: 18, occBack: 0.5, frames: 2, hold: 1.0, gap: 0.4, laneBack: 0.5 };
-let nearRun = 0, nearUntil = -1e9, nearB = null;
+const NEAR = { cell: 12, cellMin: 0.08, rows: 6, cells: 10, occ: 18, occBack: 0.5, frames: 2, hold: 1.0, gap: 0.4, laneBack: 0.5, clean: 0.6 };
+let nearRun = 0, nearUntil = -1e9, nearB = null, sideB = null; // sideB: største klat, når den rører billedets side (uanset størrelse)
 const motHist = []; // {t, g}: gråtonebilleder til sammenligning NEAR.occBack s tilbage
 function nearBlob(cells, GW, GH) {
   // største sammenhængende klat af celler med bevægelse (8-naboer)
@@ -1213,6 +1238,9 @@ function motion(t) {
       // pause i feltet: husk hvor springet kunne slutte, hvis en forbipasserende overtager bagefter
       if (t - lastAbove >= NEAR.gap) active.cut = { end: lastAbove, fg: active.fg };
       lastAbove = t;
+      // så længe ingen fra siden er nået ind over feltet, er bevægelsen gymnastens egen
+      if (sideB && !awayFrom(sideB)) active.dirty = true;
+      else if (!active.dirty) { active.clean = t; active.cleanFg = active.fg; }
     }
     if (outside > FG_LIMIT) active.fg++;
     if (t - active.start > 8) { active = null; motAbove = 0; return; } // nogen står i feltet
@@ -1232,6 +1260,7 @@ function nearCheck(t, g, diff) {
   const b = nearBlob(cells, GW, GH);
   // bunden tæller kun, når der ikke er et spring i gang: en gymnast der lander tæt på kameraet rører også bunden,
   // men en forbipasserende kommer ind fra siden (ellers blev store gymnaster tæt på kameraet taget for forbipasserende)
+  sideB = b && (b.x0 === 0 || b.x1 === GW - 1) ? { x0: b.x0 / GW, x1: (b.x1 + 1) / GW, y0: b.y0 / GH, y1: (b.y1 + 1) / GH } : null;
   const edge = b && (b.x0 === 0 || b.x1 === GW - 1 || (!active && b.y1 === GH - 1));
   const big = edge && b.y1 - b.y0 + 1 >= NEAR.rows && b.n >= NEAR.cells;
   // 2) stor del af billedet ændret i forhold til for et halvt sekund siden (også ensfarvet tøj, der dækker feltet)
@@ -1250,12 +1279,15 @@ function nearCheck(t, g, diff) {
   nearRun = big || occ >= NEAR.occ ? nearRun + 1 : 0;
   return nearRun >= NEAR.frames;
 }
+const awayFrom = (b) => preset().zones.every((z) => z.type === 'lane' || b.x1 < z.x0 || b.x0 > z.x1 || b.y1 < z.y0 || b.y0 > z.y1); // rører klatten intet luftfelt?
 function nearStart(t) {
   // et spring i gang: behold kun den del, der sluttede med en pause i feltet, før personen kom
   if (active) {
     // personen er kommet ind fra kanten og har endnu ikke nået luftfeltet: bevægelsen i feltet var en anden (springet)
-    const m = 0, away = nearB && preset().zones.every((z) => z.type === 'lane' || nearB.x1 < z.x0 - m || nearB.x0 > z.x1 + m || nearB.y1 < z.y0 - m || nearB.y0 > z.y1 + m);
-    const c = away || t - lastAbove >= NEAR.gap ? { end: lastAbove, fg: active.fg } : active.cut;
+    const away = nearB && awayFrom(nearB);
+    const c = away || t - lastAbove >= NEAR.gap ? { end: lastAbove, fg: active.fg } : active.cut
+      // personen nåede feltet lige efter (eller under) landingen: springet er det stykke, der var gymnastens eget, hvis det er langt nok
+      || (active.clean - active.start >= NEAR.clean ? { end: active.clean, fg: active.cleanFg } : null);
     if (c) airDone(c.end, c.fg);
     active = null; motAbove = 0;
   }
@@ -1688,7 +1720,7 @@ async function runClips() {
           try { ok = await Promise.race([job, new Promise((_, rej) => { to = setTimeout(() => rej(new Error('klippet tog for lang tid')), 90000); })]); }
           finally { clearTimeout(to); }
         }
-        if (ok && s.msg) toast(s.msg);
+        if (ok && s.msg) toast(s.msg); else if (!ok) toast('Springet blev ikke gemt: billederne mangler');
       } catch (e) { console.warn('klip fejlede', e); toast(saveErrMsg(e)); }
       finally {
         // springet må aldrig blive hængende i 'clipping' (så låser det bufferen)
@@ -1814,10 +1846,11 @@ async function kcTx(store, mode, fn) {
   });
 }
 // videoer og miniaturer ældre end keepDays slettes også fra cachen på enheden (klip-id begynder med tidspunktet)
-(async () => {
+async function kcPrune() {
   const lim = Date.now() - S.keepDays * 864e5;
+  for (const id of [...thumbMem.keys()]) if (parseInt(id, 10) < lim) thumbMem.delete(id);
   for (const st0 of ['v', 't']) { const k = await kcTx(st0, 'readonly', (st) => st.getAllKeys()); if (!Array.isArray(k)) continue; const old = k.filter((id) => { const m = /^(\d{13})-/.exec(id); return m && +m[1] < lim; }); if (old.length) await kcTx(st0, 'readwrite', (st) => old.forEach((id) => st.delete(id))); }
-})().catch(() => {});
+}
 const kcClear = async () => { for (const m of blobC.values()) URL.revokeObjectURL(m.obj); blobC.clear(); thumbMem.clear(); await kcTx('v', 'readwrite', (st) => st.clear()); await kcTx('t', 'readwrite', (st) => st.clear()); };
 const kcGet = (id) => kcTx('v', 'readonly', (st) => st.get(id));
 async function kcPut(id, blob) {
@@ -1835,6 +1868,7 @@ async function remoteBlobUrl(c) {
   if (!c.url && !c.path) return null;
   const hit = blobC.get(c.id);
   if (hit) { blobC.delete(c.id); blobC.set(c.id, hit); return hit.obj; }
+  const k0 = mineN; // gymnasten er logget ud imens: så må videoen ikke lægges på enheden bagefter
   if (!blobPend.has(c.id)) {
     blobPend.set(c.id, (async () => {
       try {
@@ -1851,8 +1885,10 @@ async function remoteBlobUrl(c) {
           if (!r.ok) throw 0;
           blob = await r.blob();
           if (blob.size < 1000) throw 0;
+          if (k0 !== mineN) throw 0;
           kcPut(c.id, blob);
         }
+        if (k0 !== mineN) throw 0;
         const e = { blob, obj: URL.createObjectURL(blob), size: blob.size };
         blobC.set(c.id, e); blobEvict(c.id);
         return e.obj;
@@ -1884,6 +1920,7 @@ function plNavUpd() {
   $('plNav').hidden = l.length < 2 || i < 0;
   $('plPos').textContent = i >= 0 ? `${i + 1} / ${l.length}` : '';
 }
+let mineN = 0; // stiger, når en gymnast logger ud
 let lockN = 0; // stiger ved lås og log ud: video, der stadig hentes, må så ikke åbne bagefter
 async function plOpen(t) {
   const k = lockN;
@@ -1976,6 +2013,7 @@ plV.addEventListener('error', async () => {
   const c = plClip; if (!c || !plV.getAttribute('src') || $('player').hidden) return;
   if (c.url && plV.dataset.retry !== c.id) { // én gang til med en frisk kopi (cachen kan være ødelagt)
     plV.dataset.retry = c.id; await blobDrop(c.id); if (plClip !== c) return;
+    if (view !== 'mine' && remoteCache.has(c.id)) { urlCache.delete(c.id); const n = await getAny(c.id).catch(() => null); if (plClip !== c) return; if (n?.url) c.url = n.url; } // linket kan være udløbet
     const u = await remoteBlobUrl(c); if (plClip !== c || $('player').hidden) return;
     if (u && u !== c.url) { plV.dataset.blob = c.id; plV.src = u; plV.playbackRate = plRate; plV.play().catch(() => {}); return; }
   }
@@ -2535,10 +2573,11 @@ function show(v) {
   if (v !== 'setup') setupPulled = false;
 }
 function dayNum(ms) { const d = new Date(ms); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+const ydayNum = () => { const d = new Date(); return dayNum(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12).getTime()); }; // ikke 24 timer: døgnet er 23 eller 25 timer ved sommertid
 function fmtDay(ms) {
   const k = dayNum(ms), n = Date.now();
   if (k === dayNum(n)) return 'I dag';
-  if (k === dayNum(n - 864e5)) return 'I går';
+  if (k === ydayNum()) return 'I går';
   const d = new Date(ms);
   return d.toLocaleDateString('da-DK', d.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
@@ -2553,7 +2592,7 @@ function listBusy() {
     || document.activeElement?.tagName === 'SELECT' || !!v.querySelector('[data-sure]');
 }
 async function clipsNote() {
-  const nw = (await listClips()).filter((c) => !clipsIds.has(c.id)), n = nw.length;
+  const nw = (await listClips()).filter((c) => !clipsIds.has(c.id) && !awayIds.includes(c.id)), n = nw.length;
   if (!n || view !== 'clips' || assigning || !trainerOk) return;
   // nye klip fra en anden træning end den viste: pillen siger hvilken og skifter til den
   const other = clipsSel !== 'all' && clipsF.day != null && !nw.some((c) => dayNum(c.at) === clipsSel) ? dayNum(Math.max(...nw.map((c) => c.at))) : null;
@@ -2644,7 +2683,7 @@ function pinScreen(wrap, title, onOk, opt = {}) {
 async function pinOk(v, onOk) {
   S.pinFails = 0; S.pinLock = 0; save();
   trainerOk = true; trainerPin = v; trainerT = Date.now();
-  await rosterPull();
+  await Promise.race([rosterPull().catch(() => {}), sleep(2500)]); // dårligt net må ikke holde panelet lukket
   onOk();
 }
 // Trænerlogin (skyen) i stedet for koden: når koden er glemt, eller når den er låst efter for mange forsøg
@@ -2685,7 +2724,7 @@ function pinCloud(wrap, title, onOk, mode) {
 // Lås trænerpanelet. hard (knappen "Lås"): også knapperne på Live kræver koden igen med det samme.
 function lockTrainer(hard) {
   const was = trainerOk;
-  trainerOk = false; trainerPin = null; tjClear(); asTok++; lockN++;
+  trainerOk = false; trainerPin = null; tjClear(); asTok++; lockN++; assigning = false;
   cmpPick = null; selMode = false; selIds.clear(); // et halvt valg må ikke følge med ind i Mine spring
   if (hard) trainerT = 0;
   $('clipsWrap').innerHTML = ''; $('setupWrap').innerHTML = ''; $('dataWrap').innerHTML = ''; // intet fra panelet ligger tilbage i siden
@@ -2697,21 +2736,28 @@ function lockTrainer(hard) {
 function trainerGate(fn) {
   if (!S.trainerHash || trainerOk || Date.now() - trainerT < TRAINER_GRACE) { fn(); return; }
   $('gate').hidden = false; document.body.classList.remove('calm');
-  pinScreen($('gateWrap'), 'Kun for trænere', () => { trainerOk = false; trainerPin = null; gateClose(); fn(); }); // kun Live-knapperne (trainerT), ikke Klip/Opsætning
+  pinScreen($('gateWrap'), 'Kun for trænere', () => { trainerOk = false; trainerPin = null; if ($('gate').hidden) return; gateClose(); fn(); }); // kun Live-knapperne (trainerT), ikke Klip/Opsætning
 }
 function gateClose() { $('gate').hidden = true; $('gateWrap').innerHTML = ''; wake(); }
-$('gateNo').onclick = gateClose;
+$('gateNo').onclick = () => { trainerOk = false; trainerPin = null; trainerT = 0; gateClose(); }; // også hvis koden er godkendt, men svaret fra skyen mangler
 
 // Trænerens liste: klip på denne enhed + klip i skyen (fx optaget på en anden enhed).
 let remoteCache = new Map();
 const thumbMem = new Map(); // klip-id → miniature (fra cachen eller hentet én gang)
 let thumbsLoaded = false;
+// Et kald til skyen må højst tage ms: på hallens net kan det ellers hænge i minutter uden at fejle
+async function lim(q, ms = 8000) {
+  const ac = new AbortController(); let to;
+  try { return await Promise.race([q.abortSignal ? q.abortSignal(ac.signal) : q, new Promise((res) => { to = setTimeout(() => { ac.abort(); res({ data: null, error: { name: 'TimeoutError', message: 'intet svar' } }); }, ms); })]); }
+  catch (e) { return { data: null, error: e }; }
+  finally { clearTimeout(to); }
+}
 async function thumbsFor(ids) {
   if (!thumbsLoaded) { thumbsLoaded = true; const all = await kcTx('t', 'readonly', (st) => st.getAll()); if (Array.isArray(all)) all.forEach((e) => thumbMem.set(e.id, e.thumb)); }
   const miss = ids.filter((id) => !thumbMem.has(id));
   for (let i = 0; i < miss.length; i += 40) {
     const part = miss.slice(i, i + 40);
-    const { data, error } = await sb.from('clips').select('id, thumb').in('id', part);
+    const { data, error } = await lim(sb.from('clips').select('id, thumb').in('id', part));
     if (error || !data) return;
     data.forEach((r) => thumbMem.set(r.id, r.thumb || ''));
     kcTx('t', 'readwrite', (st) => data.forEach((r) => st.put({ id: r.id, thumb: r.thumb || '' })));
@@ -2721,9 +2767,9 @@ async function allClips() {
   const local = await listClips();
   if (!cloudTrainer) return local;
   // uden miniaturer (ca. 32 kB pr. klip): listen hentes mange gange i løbet af en træning. Miniaturer hentes kun for klip, vi ikke har set.
-  let { data, error } = await sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500);
+  let { data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d, tag').order('at', { ascending: false }).limit(500));
   // mangler kolonnen tag i skyen (ikke migreret endnu), hentes som før uden
-  if (error) ({ data, error } = await sb.from('clips').select('id, g, at, dur, path, d').order('at', { ascending: false }).limit(500));
+  if (error && !netMsg(error)) ({ data, error } = await lim(sb.from('clips').select('id, g, at, dur, path, d').order('at', { ascending: false }).limit(500)));
   if (error) return local;
   const localIds = new Set(local.map((c) => c.id));
   await thumbsFor((data || []).filter((r) => !localIds.has(r.id)).map((r) => r.id));
@@ -2731,18 +2777,24 @@ async function allClips() {
   const byId = new Map(local.map((c) => [c.id, c]));
   const out = local.slice();
   for (const r of data || []) {
-    if (nq[r.id] && isFinite(nq[r.id].g) && r.g === (nq[r.id].g0 || 0)) r.g = nq[r.id].g;
+    if (nq[r.id] && isFinite(nq[r.id].g) && nqOwn(nq[r.id]).includes(r.g)) r.g = nq[r.id].g;
     const m = { id: r.id, g: r.g, at: Date.parse(r.at), dur: r.dur, path: r.path, thumb: thumbMem.get(r.id) || '', d: r.d, tag: r.tag ?? null, cloud: true, remote: true };
     remoteCache.set(r.id, m);
     const l = byId.get(r.id);
     if (!l) out.push(m);
     else { l.cloud = true; if (l.g !== r.g) l.g = r.g; if (l.tag == null && r.tag != null) l.tag = r.tag; } // skyen vinder, hvis det er rettet på en anden enhed
   }
+  // Sendt til skyen, men væk derfra igen: slettet på en anden enhed. Slettes ikke af sig selv her, men holdes for sig (away).
+  // Et tomt svar tror vi ikke på, ældre klip end listen kender vi ikke, og skyen rydder selv op efter CLOUD_KEEP dage.
+  if (data?.length) {
+    const since = Math.max(Date.now() - (CLOUD_KEEP - 0.5) * 864e5, data.length >= 500 ? Date.parse(data[data.length - 1].at) : 0);
+    for (const l of local) if (l.cloud && !remoteCache.has(l.id) && l.at > since) l.away = true;
+  }
   return out.sort((a, b) => b.at - a.at);
 }
 async function getAny(id) {
   const c = await getClip(id);
-  if (c) return c;
+  if (c) { const r = remoteCache.get(id); if (r) c.g = r.g; return c; } // navnet kan være rettet på en anden enhed
   const m = remoteCache.get(id);
   if (!m || !sb) return null;
   const mem = blobC.get(id);
@@ -2793,7 +2845,8 @@ async function delResume() {
 // Først når tiden er gået, slettes klippet for alvor (lokalt og i skyen via delAny). Forlades appen (skjult),
 // slettes det, der venter. Bjælken viser den seneste handling; Fortryd igen fortryder den før.
 const UNDO_MS = 8000;
-const liveClips = async () => (await allClips()).filter((c) => !delPend.has(c.id) && !delDone.has(c.id)); // uden slettede (også dem, der kan fortrydes)
+let awayIds = []; // klip på denne enhed, der er slettet i skyen fra en anden enhed
+const liveClips = async () => { const l = (await allClips()).filter((c) => !delPend.has(c.id) && !delDone.has(c.id)); awayIds = l.filter((c) => c.away).map((c) => c.id); return l.filter((c) => !c.away); }; // uden slettede (også dem, der kan fortrydes)
 const delPend = new Set(), delDone = new Set(); // venter på sletning / slettet i denne session
 let undoStack = []; // [{label, t0, timer, commit(), undo()}]
 function pushUndo(o) {
@@ -2900,7 +2953,7 @@ function dayAt(k) { return new Date(Math.floor(k / 10000), Math.floor(k / 100) %
 function trainName(ms, cap, abs) {
   const k = dayNum(ms), n = Date.now();
   if (!abs && k === dayNum(n)) return 'I dag';
-  if (!abs && k === dayNum(n - 864e5)) return 'I går';
+  if (!abs && k === ydayNum()) return 'I går';
   const d = new Date(ms), t = `${TR_WD[d.getDay()]} ${d.getDate()}. ${TR_MO[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
   return cap ? t[0].toUpperCase() + t.slice(1) : t;
 }
@@ -2971,6 +3024,7 @@ async function renderClips() {
       <button id="cmpBtn" class="${cmpPick ? 'on' : ''}">${cmpPick ? 'Vælg 2 klip …' : 'Sammenlign'}</button>
       <button id="ovBtn" class="${clipsF.ov ? 'on' : ''}" aria-pressed="${!!clipsF.ov}"${selT ? '' : ' disabled'}>Overblik</button></div>
     ${list.length ? `<div class="trains" id="trains" role="group" aria-label="Træning">${chip('all', 'Alle', list.length, unkAll)}${trains.map((t) => chip(t.k, trainName(t.at, true), t.n, t.u)).join('')}</div>` : ''}
+    ${awayIds.length ? `<div class="row"><p class="muted" style="flex:1 1 260px">${awayIds.length} klip er slettet på en anden enhed, men ligger stadig på denne.</p><button id="awayDel" class="bad">Slet dem også her</button></div>` : ''}
     ${F ? `<div class="row fRow"><button id="fClr" class="on">Viser kun: ${esc(F.l)} ✕</button><button id="fBack">Tilbage til Analyse</button></div>` : ''}
     <div id="ovBox"></div>
     <div class="row filt"><select id="fG" aria-label="Vis gymnast">${fopts}</select><select id="fN" aria-label="Vis antal saltoer"><option value="">Alle spring</option>${[1, 2, 3].map((k) => `<option value="${k}"${F?.k === 'n' && F.v === k ? ' selected' : ''}>${nTxt(k)}</option>`).join('')}<option value="0"${F?.k === 'n' && F.v === 0 ? ' selected' : ''}>Ikke talt</option></select>
@@ -2999,6 +3053,7 @@ async function renderClips() {
   $('ovBtn').onclick = () => { clipsF.ov = !clipsF.ov; renderClips(); };
   $('ovBox').onclick = (e) => { const b = e.target.closest('[data-ovg]'); if (b) { clipsF.g = b.dataset.ovg; renderClips().then(() => $('fG')?.scrollIntoView({ block: 'start' })); } };
   $('lockBtn').onclick = () => lockTrainer(true);
+  if ($('awayDel')) $('awayDel').onclick = (e) => { if (!confirm2(e.target, `Tryk igen: slet ${awayIds.length} klip`)) return; const l = awayIds.map((id) => ({ id })); if (softDel(l, () => renderClips())) e.target.closest('.row').remove(); };
   $('cmpBtn').onclick = () => { cmpPick = cmpPick ? null : []; selMode = false; selIds.clear(); renderClips(); };
   $('selBtn').onclick = () => { if (clipsF.sus) { susOff(); selMode = false; } selMode = !selMode; selIds.clear(); cmpPick = null; renderClips(); };
   w.querySelectorAll('[data-play]').forEach((b) => {
@@ -3065,26 +3120,34 @@ let asType = '', asLandV = 0; // springtypen bliver stående (holdet springer of
 const asLandUpd = () => $('asLand')?.querySelectorAll('[data-l]').forEach((b) => { const o = +b.dataset.l === asLandV; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); });
 let asRate = 1, asTok = 0, asChain = Promise.resolve();
 // Navne rettet uden net ligger i kø og vinder over skyens gamle navn, til de er sendt.
-function nameWait(id, g, g0) { const q = lsGet(NQ); q[id] = { g, g0: q[id] ? q[id].g0 : g0, t: Date.now() }; lsPut(NQ, q); toast('Navnet er gemt her og sendes, når der er net'); }
+// Skrives i køen, før der sendes, så en side, der går ned imens, ikke mister navnet. o: navne herfra, der måske nåede frem uden svar.
+const nqOwn = (e) => [e.g0 || 0, ...(Array.isArray(e.o) ? e.o : [])];
+function nameQ(id, g, g0) { const q = lsGet(NQ), w = q[id]; q[id] = { g, g0: w ? w.g0 : g0, o: w ? [...new Set([...(w.o || []), w.g])].slice(-8) : [], t: Math.max(Date.now(), (w?.t || 0) + 1) }; lsPut(NQ, q); return q[id].t; }
+let netBad = 0; // sidste navn uden svar: de næste 20 s lægges navne direkte i køen, så hurtig tildeling ikke venter på nettet
+const nameToast = () => toast('Navnet er gemt her og sendes, når der er net');
 function nameDone(id) { const q = lsGet(NQ); if (id in q) { delete q[id]; lsPut(NQ, q); } }
 async function nameFlush() {
   if (!cloudTrainer) return;
   for (const [id, e] of Object.entries(lsGet(NQ))) {
     if (!e || !isFinite(e.g) || !(Date.now() - e.t < 31 * 864e5)) { nameDone(id); continue; }
-    const { error } = await sb.from('clips').update({ g: e.g }).eq('id', id).eq('g', e.g0 || 0); // har en anden rettet navnet imens, vinder skyen
+    const { error } = await lim(sb.from('clips').update({ g: e.g }).eq('id', id).in('g', nqOwn(e))); // har en anden rettet navnet imens, vinder skyen
     if (error) return;
     if (lsGet(NQ)[id]?.t === e.t) nameDone(id);
   }
 }
 async function setClipG(id, g) {
   let c = null, g0 = remoteCache.get(id)?.g;
-  try { c = await getClip(id); if (c) { g0 = g0 ?? c.g ?? 0; c.g = g; await putClip(c); } }
+  // læs og skriv i samme transaktion: ellers kan et klip, der slettes eller sendes op samtidig, genopstå eller miste sit mærke
+  try { c = await tx('readwrite', async (s) => { const x = await reqP(s.get(id)); if (x) { g0 = g0 ?? x.g ?? 0; x.g = g; s.put(x); } return x || null; }); }
   catch (e) { console.warn('kunne ikke gemme', e); toast(saveErrMsg(e)); return false; }
-  if (cloudTrainer && (c?.cloud || remoteCache.has(id))) {
-    const { error } = await sb.from('clips').update({ g }).eq('id', id);
-    if (error) nameWait(id, g, g0); else nameDone(id);
+  if (c?.cloud || remoteCache.has(id)) {
+    const t = nameQ(id, g, g0);
     if (remoteCache.has(id)) remoteCache.get(id).g = g;
-  } else if (c?.cloud || remoteCache.has(id)) nameWait(id, g, g0);
+    if (cloudTrainer && Date.now() - netBad > 20_000) {
+      const { error } = await lim(sb.from('clips').update({ g }).eq('id', id));
+      if (error) { netBad = Date.now(); nameToast(); } else { netBad = 0; if (lsGet(NQ)[id]?.t === t) nameDone(id); }
+    } else nameToast();
+  }
   const m = c || remoteCache.get(id); if (m) juName(m, g);
   return true;
 }
@@ -3397,7 +3460,9 @@ async function mineRefresh(quiet) {
     if (view === 'mine' && $('player').hidden && $('cmp').hidden && !cmpPick) renderMine();
   } finally { mineBusy = false; const x = $('mineRef'); if (x) { x.disabled = false; x.textContent = 'Opdater'; } }
 }
-const mineOld = () => mineG && !(migOk() && migGet() === mineCode) && Date.now() - mineT > MINE_IDLE; // også når telefonen har sovet imens
+// på hendes egen telefon (linket #mine) er der længere tid, mens et klip er åbent. Hallens iPad har altid 3 min.
+const mineMax = () => (migOk() && (!$('player').hidden || !$('cmp').hidden) ? 10 * 60 * 1000 : MINE_IDLE);
+const mineOld = () => mineG && !(migOk() && migGet() === mineCode) && Date.now() - mineT > mineMax(); // også når telefonen har sovet imens
 function mineCheck() {
   if (mineOld()) { mineLogout(); return; }
   if (mineG && mineData && !mineData.local && Date.now() - mineAt > 50 * 60 * 1000) mineRefresh(true); // links gælder i 1 time
@@ -3422,8 +3487,8 @@ async function renderMine() {
       if (code.length !== 6) { $('mineErr').textContent = 'Koden har 6 tegn.'; return; }
       const keep = !!$('mineKeep')?.checked;
       $('mineGo').disabled = true; $('mineGo').textContent = 'Henter …';
-      const { res, err, net } = await mineFetch(code);
-      if (view !== 'mine' || !$('mineGo')) return;
+      const f = e.target, { res, err, net } = await mineFetch(code);
+      if (view !== 'mine' || $('mineF') !== f) return; // siden har været forladt imens: den, der står her nu, kan være en anden
       $('mineGo').disabled = false; $('mineGo').textContent = 'Vis mine spring';
       if (!res) { $('mineErr').textContent = err; $('mineRetry').hidden = !net; return; }
       if (keep && !res.local) migPut(code); // gemmes først, når serveren har godkendt koden
@@ -3467,7 +3532,7 @@ async function renderMine() {
 }
 // Log ud (knap eller 3 min uden tryk): alt, der viser hendes klip, lukkes, og videoerne fjernes fra enhedens cache
 function mineLogout() {
-  lockN++;
+  lockN++; mineN++;
   clearTimeout(idleT);
   const ids = mineData && !mineData.local ? mineData.clips.map((c) => c.id) : [];
   if (!$('cmp').hidden) $('cmpClose').click();
@@ -3514,7 +3579,8 @@ function renderSetup() {
       <p class="muted">I "Tildel ukendte" vises tre forslag ud fra dagens tøj og rækkefølgen. Appen måler kun tøjets farver, ikke ansigt eller krop. Farverne gemmes ikke og forlader ikke enheden. Du vælger altid selv navnet. Fortæl forældrene om det, før du slår det til.</p>
     </div>
     <div class="sec"><h3>Opbevaring</h3>
-      <label>Slet klip automatisk efter <input id="keep" type="number" min="1" max="365" value="${S.keepDays}" style="width:90px;display:inline-block"> dage</label>
+      <label>Slet klip på denne enhed automatisk efter <input id="keep" type="number" min="1" max="365" value="${S.keepDays}" style="width:90px;display:inline-block"> dage</label>
+      <p class="muted">I skyen slettes klip altid efter ${CLOUD_KEEP} dage.</p>
       <button class="bad" id="wipe">Slet alle klip på denne enhed</button>
     </div>
     <div class="sec"><h3>Test med en video</h3>
@@ -3549,7 +3615,7 @@ function renderSetup() {
     save(); renderSetup(); toast(`Ny kode til ${gName(g.n)}. Den gamle virker ikke længere.`);
   }));
   $('addG').onclick = async () => {
-    const n = S.roster.length + 1; if (n > 50) return;
+    const n = Math.max(0, ...S.roster.map((g) => g.n)) + 1; if (n > 50) return; // ikke antallet: mangler et nummer i rækken, ville en andens kode blive skiftet
     let code = newCode();
     if (cloudTrainer) { const c = await cloudNewCode(n); if (!c) return; code = c; }
     S.roster.push({ n, name: '', code }); save(); renderSetup();
@@ -3604,7 +3670,8 @@ function renderSetup() {
   $('keep').onchange = (e) => { S.keepDays = Math.max(1, +e.target.value || 10); save(); $('keepNote').textContent = S.keepDays; };
   $('wipe').onclick = async (e) => {
     const b = e.target;
-    if (!confirm2(b, 'Tryk igen for at slette alle klip')) return;
+    const un = (await listClips()).filter((c) => !c.cloud).length;
+    if (!confirm2(b, un ? `Tryk igen: ${un} klip er ikke sendt til skyen og går tabt` : 'Tryk igen for at slette alle klip')) return;
     for (const c of await listClips()) await delClip(c.id);
     await kcClear();
     b.textContent = 'Klippene er slettet på denne enhed'; toast('Klip, der er sendt til skyen, ligger der stadig'); setRec();
@@ -3679,8 +3746,8 @@ async function cloudCheck() {
   if (nm) cloudRetryT = setTimeout(cloudCheck, Math.min(60000, 2000 * 2 ** cloudTry++)); // 2, 4, 8 … 60 s
   else cloudTry = 0;
   if (view === 'setup' && trainerOk) renderCloud();
-  if ((view === 'setup' || view === 'clips' || view === 'data') && !trainerOk && cloudTrainer && !$(view).querySelector('[data-keep]')) show(view); // ikke midt i trænerlogin/ny kode
-  if (cloudTrainer) { juLater(); cloudRetry(); cloudPrune(); rosterPull(); }
+  if ((view === 'setup' || view === 'clips' || view === 'data') && !trainerOk && cloudTrainer && !$(view).querySelector('[data-keep]') && !$(view).querySelector('.pinIn')?.value) show(view); // ikke midt i trænerlogin/ny kode
+  if (cloudTrainer) { juLater(); cloudRetry(); rosterPull(); }
 }
 // Trænerkoden følger trænerloginet: kun koden som hash gemmes i skyen (trainers.pin_hash). Nyeste ændring vinder.
 const HASH_OK = /^[0-9a-f]{64}$/;
@@ -3717,6 +3784,11 @@ async function rosterPull() {
     data.push(...again.data);
   }
   const before = JSON.stringify(S.roster);
+  // navne, der er skrevet her uden net: send dem nu, og lad dem ikke blive overskrevet af skyens gamle
+  for (const [n, name] of Object.entries(S.nameQ && typeof S.nameQ === 'object' ? S.nameQ : {})) {
+    const r = data.find((x) => x.n === +n); if (r) r.name = name;
+    const { error: e } = await lim(sb.from('gymnasts').update({ name, updated_at: new Date().toISOString() }).eq('n', +n)); if (!e && S.nameQ[n] === name) delete S.nameQ[n];
+  }
   S.roster = data.filter((r) => r && num(r.n) > 0).map((r) => ({ n: num(r.n), name: String(r.name || ''), code: String(r.code || '') }));
   S.rosterLinked = true; save();
   if (JSON.stringify(S.roster) !== before && view === 'setup' && trainerOk) renderSetup();
@@ -3724,9 +3796,10 @@ async function rosterPull() {
 }
 const rosterLink = () => rosterPull();
 async function cloudName(g) {
-  if (!cloudTrainer) return;
-  const { error } = await sb.from('gymnasts').update({ name: g.name, updated_at: new Date().toISOString() }).eq('n', g.n);
-  if (error) toast('Navnet kunne ikke gemmes i skyen');
+  const later = () => { S.nameQ = { ...(S.nameQ || {}), [g.n]: g.name }; save(); };
+  if (!cloudTrainer) { if (S.rosterLinked) later(); return; }
+  const { error } = await lim(sb.from('gymnasts').update({ name: g.name, updated_at: new Date().toISOString() }).eq('n', g.n));
+  if (error) { later(); toast('Navnet er gemt her og sendes, når der er net'); } else if (S.nameQ && g.n in S.nameQ) { delete S.nameQ[g.n]; save(); }
 }
 async function cloudNewCode(n) {
   const { data, error } = await sb.rpc('new_gymnast_code', { p_n: n });
@@ -3769,20 +3842,14 @@ async function cloudRetry() {
     await nameFlush(); await delResume();
     if (Object.values(jumps).some((x) => !x.s) && juCloud !== false) juLater();
     const waiting = (await listClips()).filter((c) => !c.cloud);
-    for (const m of waiting) { const c = await getClip(m.id); if (c?.blob) await Promise.race([cloudUpload(c), sleep(180_000)]); } // et opkald, der hænger, må ikke spærre for resten
+    for (const m of waiting) { const c = await getClip(m.id); if (c?.blob) { await Promise.race([cloudUpload(c), sleep(180_000)]); upNow.delete(m.id); } } // et opkald, der hænger, må ikke spærre for resten
   } catch {}
   cloudBusy = false;
 }
 setInterval(cloudRetry, 60_000);
-async function cloudPrune() {
-  if (!cloudTrainer) return;
-  const lim = new Date(Date.now() - S.keepDays * 864e5).toISOString();
-  const { data } = await sb.from('clips').select('id, path').lt('at', lim).limit(500);
-  if (!data?.length) return;
-  const rm = await sb.storage.from('clips').remove(data.map((r) => r.path));
-  if (rm?.error) return; // rækkerne bliver, til videoerne er væk
-  await sb.from('clips').delete().in('id', data.map((r) => r.id));
-}
+// Skyen rydder selv op hver nat efter CLOUD_KEEP dage (funktionen cleanup). Enhederne gør det ikke: keepDays gælder kun enheden selv,
+// ellers kunne én enhed med "1 dag" slette hele holdets klip.
+const CLOUD_KEEP = 10;
 function renderCloud(el) {
   el = el || document.querySelector('.view:not([hidden]) .cloudSec');
   if (!el) return;
@@ -3829,15 +3896,15 @@ function renderCloud(el) {
     const n = (await listClips()).filter((c) => !c.cloud).length;
     el.innerHTML = `<h3>Log ud af skyen</h3><p class="muted">Navne, koder, springdata og klip ligger også på denne enhed. Er det en enhed, andre bruger, så ryd den.${n ? ` <b class="warn">${n} klip er ikke sendt til skyen og går tabt, hvis du rydder.</b>` : ''}</p>
       <div class="row"><button class="acc" id="oKeep">Log ud</button><button class="bad" id="oWipe">Log ud og ryd enheden</button><button class="ghost" id="oNo">Annullér</button></div><p class="err" id="oErr"></p>`;
-    const out = async () => { let e = null; try { e = (await sb.auth.signOut())?.error; } catch (x) { e = x; } if (e) { $('oErr').textContent = 'Kunne ikke logge ud. Tjek internettet, og prøv igen.'; return false; } cloudUser = null; cloudTrainer = false; return true; };
+    const out = async () => { let e = null; try { e = (await sb.auth.signOut({ scope: 'local' }))?.error; if (e && !(await sb.auth.getSession()).data?.session) e = null; } catch (x) { e = x; } /* kun denne enhed: ellers logges hallens iPad også ud og holder op med at sende klip */ if (e) { $('oErr').textContent = 'Kunne ikke logge ud. Tjek internettet, og prøv igen.'; return false; } cloudUser = null; cloudTrainer = false; return true; };
     $('oNo').onclick = () => renderCloud();
     $('oKeep').onclick = async () => { if (await out()) renderCloud(); };
     $('oWipe').onclick = async (e) => {
       if (!confirm2(e.target, 'Tryk igen: log ud og ryd', 'bad') || !(await out())) return;
       for (const c of await listClips()) await delClip(c.id);
-      await kcClear(); jumps = {}; S.roster = []; S.rosterLinked = false; S.checkin = null; save();
-      try { indexedDB.deleteDatabase('springklip-hold'); } catch {}
-      [JU_KEY, DQ, NQ, MIG, 'springklip.maal'].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+      await kcClear(); jumps = {}; S.nameQ = {}; S.roster = []; S.rosterLinked = false; S.checkin = null; save();
+      try { const d = await holdChDb(), t = d.transaction('ch', 'readwrite'); t.objectStore('ch').clear(); await new Promise((r) => { t.oncomplete = t.onerror = t.onabort = r; }); } catch {} // deleteDatabase venter på vores egen forbindelse
+      [JU_KEY, JU_NO, DQ, NQ, MIG, 'springklip.maal'].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
       location.reload();
     };
   };
@@ -3872,7 +3939,7 @@ async function setRec() {
   const start = new Date(); start.setHours(0, 0, 0, 0);
   // tælles via indekset: at hente alle klip (med video og miniaturer) hvert 5. sekund belaster iPad'en over en lang træning
   try { todayCount = await tx('readonly', (s) => reqP(s.index('at').count(IDBKeyRange.lowerBound(start.getTime())))); } catch {}
-  const off = S.clipOn === false ? ' · klip slået fra' : !preset().zones.length ? ' · intet felt, gemmer ikke spring' : '';
+  const off = camStuck() ? ' · intet billede fra kameraet' : storeFull ? ' · lageret er fuldt' : S.clipOn === false ? ' · klip slået fra' : !preset().zones.length ? ' · intet felt, gemmer ikke spring' : '';
   $('recTxt').innerHTML = running ? `${off ? 'Live' : 'Optager'}<b class="warn">${off}</b> <span class="long">· ${todayCount} klip i dag</span>` : `Kamera slukket${off} <span class="long">· ${todayCount} klip i dag</span>`;
   $('recDot').classList.toggle('on', running && !off);
   // kan læses på afstand, også når bjælken er skjult eller i fuld skærm
@@ -4280,7 +4347,7 @@ const flFind = (G, T) => flRun('find', G, T), flJudge = (G, T) => flRun('judge',
 const AR_V = 2; // stiger, når metoden bliver bedre: klip i "Skal tjekkes" gennemgås så én gang til
 const ar = { wl: null, busy: false, left: 0, tot: 0, skip: new Set() };
 const arOk = () => !running && !document.hidden && (view === 'clips' || view === 'data') && $('player').hidden && $('cmp').hidden && Date.now() - lastTouch > 1500;
-const arNeed = (c) => c.g !== TEAM && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h) || (S.arv !== AR_V && jumps[c.id].e === 2 && !jumps[c.id].t && !jumps[c.id].l));
+const arNeed = (c) => c.g !== TEAM && !juNo(c.id) && (!jumps[c.id]?.e || (jumps[c.id].n && !jumps[c.id].h) || (S.arv !== AR_V && jumps[c.id].e === 2 && !jumps[c.id].t && !jumps[c.id].l));
 async function arRun() {
   if (ar.busy || !trainerOk) return;
   ar.busy = true; let done = 0;
@@ -4295,7 +4362,7 @@ async function arRun() {
       let j = null, u = null; const stop = () => running || document.hidden || !(view === 'clips' || view === 'data');
       try { const full = await getAny(c.id), bl = full && (await plBlobFor(full)); if (bl) { u = URL.createObjectURL(bl); const d = await flRead(u, stop); if (d) { j = await flJudge(d.G, d.T); } } } catch (e) { console.warn('gennemgang', e); }
       if (u) URL.revokeObjectURL(u);
-      if (j && !delPend.has(c.id) && !delDone.has(c.id)) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, h: j.h || 0 }); } else if (!j && !stop()) ar.skip.add(c.id);
+      if (j && !delPend.has(c.id) && !delDone.has(c.id) && !juNo(c.id) && !jumps[c.id]?.x) { const now1 = clipPool.find((x) => x.id === c.id) || c; juSet(now1, { e: j.e, n: j.n, h: j.h || 0 }); } else if (!j && !stop()) ar.skip.add(c.id);
       if (j) done++;
       ar.left--; await sleep(50);
     }
@@ -4499,7 +4566,7 @@ let juT = 0;
 const juLater = () => { clearTimeout(juT); juT = setTimeout(juSync, 1500); };
 function juSet(c, patch) { // c: klip med id og tid
   if (!c || !c.id || !isFinite(c.at)) return;
-  const r = jumps[c.id];
+  const r = jumps[c.id]; if (juNo(c.id)) juNoSet([c.id], false);
   jumps[c.id] = juClean({ g: c.g > 0 ? c.g : 0, at: c.at, d: c.d, ...(r || {}), ...patch, u: Math.max(Date.now(), (r?.u || 0) + 1), s: 0, x: 0, p: [...new Set([...(r?.p || []), ...Object.keys(patch)])] });
   juSave(); juLater();
 }
@@ -4511,9 +4578,14 @@ function juName(c, g) {
   if (!g && (!r || (!r.t && !r.l && !r.a && !r.e))) { juDel(c.id); return; }
   if (!r || r.x || r.g !== g) juSet({ ...c, g }, { g });
 }
+// Springdata, der er slettet, mens klippet stadig findes, må ikke laves igen ud fra klippet. Et nyt navn eller en ny springtype ophæver det.
+const JU_NO = 'springklip.udendata';
+const juNo = (id) => id in juNoL; let juNoL = {};
+const juNoRead = () => { const o = lsGet(JU_NO); juNoL = Object.fromEntries(Object.entries(o).filter(([, t]) => t > Date.now() - JU_KEEP)); };
+function juNoSet(ids, on) { ids.forEach((id) => { if (on) juNoL[id] = Date.now(); else delete juNoL[id]; }); lsPut(JU_NO, juNoL); }
 function juFromClips(clips) { // navngivne klip, der endnu ikke har en række (fx navngivet på en anden enhed)
   let n = 0;
-  for (const c of clips) if (c.g > 0) { const r = jumps[c.id]; if (!r) { jumps[c.id] = juClean({ g: c.g, at: c.at, d: c.d, u: Date.now(), p: ['g'] }); n++; } else if (!r.x && r.g !== c.g) { r.g = c.g; r.u = Math.max(Date.now(), r.u + 1); r.s = 0; r.p = [...new Set([...(r.p || []), 'g'])]; n++; } }
+  for (const c of clips) if (c.g > 0 && !juNo(c.id)) { const r = jumps[c.id]; if (!r) { jumps[c.id] = juClean({ g: c.g, at: c.at, d: c.d, u: Date.now(), p: ['g'] }); n++; } else if (!r.x && r.g !== c.g) { r.g = c.g; r.u = Math.max(Date.now(), r.u + 1); r.s = 0; r.p = [...new Set([...(r.p || []), 'g'])]; n++; } }
   if (n) { juSave(); juLater(); }
 }
 let juP = null, juAgain = false;
@@ -4531,12 +4603,13 @@ async function juSync1() {
     juCloud = true;
     for (const [id, r] of rem) {
       const l = jumps[id], u = Date.parse(r.updated_at) || 0, c = juClean({ g: r.g, at: Date.parse(r.at), d: r.d, t: r.type, l: r.landing, a: r.air, e: r.seen, n: r.saltos, h: r.shape, u, s: 1 });
+      if (juNo(id) && !l) juNoSet([id], false); // sat igen på en anden enhed
       if (!l || l.s) { jumps[id] = c; continue; }
       if (l.x) continue;
       const own = l.p.filter((k) => l[k] !== c[k]);
       jumps[id] = own.length ? juClean({ ...c, ...Object.fromEntries(own.map((k) => [k, l[k]])), u: Math.max(l.u, u + 1), s: 0, p: own }) : c;
     }
-    if (rem.size) for (const [id, l] of Object.entries(jumps)) if (l.s && !rem.has(id)) delete jumps[id]; // slettet på en anden enhed (et helt tomt svar tror vi ikke på)
+    if (rem.size) for (const [id, l] of Object.entries(jumps)) if (l.s && !rem.has(id)) { delete jumps[id]; juNoSet([id], true); } // slettet på en anden enhed (et helt tomt svar tror vi ikke på)
     const gone = Object.keys(jumps).filter((id) => jumps[id].x), up = Object.entries(jumps).filter(([, r]) => !r.s && !r.x);
     for (let i = 0; i < gone.length; i += 100) { const ids = gone.slice(i, i + 100); const { error } = await sb.from('jumps').delete().in('id', ids); if (!error) ids.forEach((id) => delete jumps[id]); }
     for (let i = 0; i < up.length; i += 200) {
@@ -4586,7 +4659,7 @@ async function renderData() {
 }
 function daRows() { // rækker + klip uden navn (de tæller som spring, der mangler navn)
   const l = Object.entries(jumps).filter(([id, r]) => !r.x && !delPend.has(id) && !delDone.has(id)).map(([id, r]) => ({ id, ...r })), has = new Set(l.map((r) => r.id));
-  for (const c of daClips) if (!has.has(c.id) && !delPend.has(c.id) && !delDone.has(c.id)) l.push({ id: c.id, g: c.g || 0, at: c.at, d: c.d || '', t: '', l: 0, a: 0 });
+  for (const c of daClips) if (!has.has(c.id) && !juNo(c.id) && !delPend.has(c.id) && !delDone.has(c.id)) l.push({ id: c.id, g: c.g || 0, at: c.at, d: c.d || '', t: '', l: 0, a: 0 });
   return l.sort((a, b) => a.at - b.at);
 }
 const daF1 = (k, v, l) => ` data-fk="${k}" data-fv="${esc(String(v))}" data-fl="${esc(l)}" role="button"`; // tryk på rækken viser klippene
@@ -4684,7 +4757,7 @@ function daDraw() {
   $('daDel').onclick = (e) => {
     const g = +$('daDelG').value; if (!g) { toast('Vælg først en gymnast'); return; }
     if (!confirm2(e.target, 'Tryk igen: slet data', 'bad')) return;
-    Object.keys(jumps).forEach((id) => { if (jumps[id].g === g) juDel(id); }); e.target.blur(); toast('Springdata er slettet. Navngivne klip tæller med igen, til de også slettes.'); daDraw();
+    const ids = Object.keys(jumps).filter((id) => jumps[id].g === g); ids.forEach(juDel); juNoSet(ids, true); e.target.blur(); toast('Springdata er slettet. Klippene ligger der stadig.'); daDraw();
   };
 }
 function daLine(p, short) {
@@ -4707,7 +4780,7 @@ function daCsv(rows) {
   };
   ['pointerover', 'click', 'focusin'].forEach((n) => $('data').addEventListener(n, show1)); $('data').addEventListener('pointerleave', hide); $('data').addEventListener('scroll', hide, { passive: true });
 })();
-juLoad();
+juLoad(); juNoRead(); addEventListener('storage', (e) => { if (e.key === JU_NO) juNoRead(); });
 
 // ---------- Dialoger: siden bagved kan ikke nås med tastatur, Esc lukker, og fokus går tilbage ----------
 (() => {
